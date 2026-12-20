@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-from knowledge_builder.ontology.actions import ActionError, run_action, run_batch
+from knowledge_builder.ontology.actions import ActionError, dry_run_batch, run_action, run_batch
 from knowledge_builder.ontology.query import QueryError, run_query
 from knowledge_builder.ontology.schema import OntologyError
 
@@ -40,7 +40,13 @@ def _batch_items(path):
 
 def _run_batch(args):
     try:
-        records = run_batch(args.root, args.name, _batch_items(args.batch))
+        items = _batch_items(args.batch)
+        if args.dry_run:
+            stage, steps = dry_run_batch(args.root, args.name, items)
+            files = sorted(stage.files)
+            print(f"[✓] dry-run {args.name}: {len(steps)} item(s) valid, {len(files)} file(s): {', '.join(files)}")
+            return
+        records = run_batch(args.root, args.name, items)
     except (ActionError, OSError) as exc:
         print(f"[-] action {args.name} --batch rejected, nothing changed: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -62,6 +68,10 @@ def cmd_action(args):
         else:
             params[key] = value
     try:
+        if args.dry_run:
+            stage, _steps = dry_run_batch(args.root, args.name, [params])
+            print(f"[✓] dry-run {args.name}: {', '.join(sorted(stage.files))}")
+            return
         record = run_action(args.root, args.name, params)
     except ActionError as exc:
         print(f"[-] action {args.name} rejected, nothing changed: {exc}", file=sys.stderr)
@@ -86,4 +96,5 @@ def register_ontology(subparsers, parser_class):
     action.add_argument("--root", required=True, help="External knowledge repository root")
     action.add_argument("--param", action="append", help="key=value (repeat a key only where the action takes several values, e.g. create-object when/source)")
     action.add_argument("--batch", help="JSONL file, one parameter object per line (promote-claim, add-link and other non-creating actions): one verify, all or nothing")
+    action.add_argument("--dry-run", action="store_true", help="Plan and validate without acquiring a lock or writing any files")
     action.set_defaults(func=cmd_action)

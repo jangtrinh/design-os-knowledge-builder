@@ -174,6 +174,46 @@ class TestParametersAndSchema(ActionCase):
         self.assertEqual(code, 1)
         self.assertIn("status-is", out + err)
 
+    def test_dry_run_batch_writes_nothing_and_collects_all_errors(self):
+        def all_files(root):
+            return {
+                p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(root.rglob("*")) if p.is_file()
+            }
+
+        before = all_files(self.root)
+        batch = self.root.parent / "bad-batch.jsonl"
+        batch.write_text(
+            "\n".join([
+                json.dumps({"target": "ghost-1", "replacement": "alpha"}),
+                json.dumps({"target": "beta", "replacement": "alpha"}),
+                json.dumps({"target": "ghost-3", "replacement": "alpha"}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        code, out, err = run_cli([
+            "knowledge-builder", "action", "deprecate", "--root", str(self.root),
+            "--batch", str(batch), "--dry-run",
+        ])
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("item 1", err)
+        self.assertIn("ghost-1", err)
+        self.assertIn("item 3", err)
+        self.assertIn("ghost-3", err)
+        self.assertEqual(all_files(self.root), before)
+        self.assertFalse((self.root / "_actions").exists())
+
+        # Valid dry-run also writes zero files
+        ok_batch = self.root.parent / "ok-batch.jsonl"
+        ok_batch.write_text(json.dumps({"target": "beta", "replacement": "alpha"}) + "\n", encoding="utf-8")
+        code, out, err = run_cli([
+            "knowledge-builder", "action", "deprecate", "--root", str(self.root),
+            "--batch", str(ok_batch), "--dry-run",
+        ])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(all_files(self.root), before)
+        self.assertFalse((self.root / "_actions").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

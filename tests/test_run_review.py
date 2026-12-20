@@ -329,3 +329,42 @@ class TestRunReview(unittest.TestCase):
             )
         )
         self.assertEqual(allowed.state, TerminationState.STOP_SUFFICIENT)
+
+    def test_same_vendor_family_warns_on_stderr_without_blocking(self):
+        cases = [
+            ("claude-sonnet-5", "claude-opus-5", "anthropic"),
+            ("gemini-2.5-pro", "antigravity", "google"),
+            ("gpt-5", "o3-mini", "openai"),
+            ("grok-3", "xai-reviewer", "xai"),
+            ("llama-3.3", "meta-judge", "meta"),
+        ]
+        for researcher, reviewer, family in cases:
+            with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
+                _init(tmp, researcher=researcher)
+                rel_a, dig_a = _source(tmp, "a.txt", QUOTE, "https://example.com/a")
+                append_capture(tmp, rel_a, dig_a, origin="fetched", url="https://example.com/a")
+                _finish(tmp, [_atom("atom-c1", "a.txt", dig_a, "FACT", QUOTE)])
+                with patch(
+                    "knowledge_builder.research.live_sources.fetch_html",
+                    return_value=f"<html><body><p>{QUOTE}</p></body></html>",
+                ):
+                    code, out, err = _review(tmp, reviewer=reviewer)
+                self.assertEqual(code, 0, out + err)
+                self.assertIn(f"warning: reviewer_runtime and researcher_runtime appear to share vendor family '{family}'", err)
+                self.assertNotIn("warning:", out)
+        # Distinct families produce no warning
+        with tempfile.TemporaryDirectory() as tmp:
+            _init(tmp, researcher="claude-sonnet-5")
+            rel_a, dig_a = _source(tmp, "a.txt", QUOTE, "https://example.com/a")
+            append_capture(tmp, rel_a, dig_a, origin="fetched", url="https://example.com/a")
+            _finish(tmp, [_atom("atom-c1", "a.txt", dig_a, "FACT", QUOTE)])
+            with patch(
+                "knowledge_builder.research.live_sources.fetch_html",
+                return_value=f"<html><body><p>{QUOTE}</p></body></html>",
+            ):
+                code, out, err = _review(tmp, reviewer="o3-mini")
+            self.assertEqual(code, 0, out + err)
+            self.assertNotIn("warning:", err)
+        from knowledge_builder.research.run_review import _vendor_family
+        self.assertIsNone(_vendor_family("metadata-bot"))
+        self.assertIsNone(_vendor_family("metamodel-v1"))

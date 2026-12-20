@@ -40,7 +40,8 @@ Home: hand-over (`GATE`).
 
 ## R5. Claims come from the ledger through promote-claim
 Keep it: `K action promote-claim --root <pack> --param atom=<id> --param id=<curated-kebab-id>`; corroborate an
-existing claim with `--param into=<claim>`; many at once with `--batch file.jsonl` (all or nothing). A local frozen
+existing claim with `--param into=<claim>`; optional `--param title=<text>` (new claims only) and
+`--param source_id=<kebab-id>`; many at once with `--batch file.jsonl` (all or nothing). A local frozen
 file with no URL (execution output, authored example) takes `--param kind=first-party`; it never adds to independence. A pack made before this kind existed adds `first-party` to the `source` `kind` values in its own `ontology.yaml` first (the tool refuses otherwise and names the allowed list).
 Never hand-write a claim or source file.
 Rejected when: a claim names an atom the ledger does not hold, the quote is under 6 words or 30 characters, or the quote is not in the capture body.
@@ -48,7 +49,7 @@ Home: validate:verify.
 
 ## R6. A publisher is who wrote the page, never the host that serves it
 Keep it: for `arxiv.org`, `github.com`, `raw.githubusercontent.com`, `githubusercontent.com`, `web.archive.org`,
-`hackmd.io` (and subdomains) pass `--param publisher=<author organisation>`; the tool refuses a hosting host
+`hackmd.io`, `drive.google.com`, `docs.google.com`, `huggingface.co`, `isca-archive.org` (and subdomains) pass `--param publisher=<author organisation>`; the tool refuses a hosting host
 that is derived from the URL. A Source already made is corrected with
 `K action set-source --root <pack> --param source=<source-id> --param publisher=<name>` (and/or `--param kind=<kind>`):
 same refusal, and only those two keys change.

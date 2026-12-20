@@ -1,4 +1,4 @@
-"""pack check: verify --claims, coverage, index freshness, gate. Exit 0 only when verify passes."""
+"""pack check: verify --claims, coverage, index freshness, gate. Exit 0 only when verify, index, and review is not stale."""
 
 from knowledge_builder.ontology.query import QueryError, load_fresh_index
 from knowledge_builder.pack.publisher_kinds import warning_lines
@@ -20,7 +20,8 @@ def check_pack(root, run=None, *, recheck=False):
     for item in status["deprecated_claims_cited"]:
         lines.append(f"deprecated claim {item['claim']} (use {item['superseded_by']}) is still cited by {', '.join(item['documents'])}: re-link or re-word")
     lines.extend(warning_lines(status["publisher_kind_conflicts"]))
-    lines.append(f"index: {_index_state(root)}")
+    index_state = _index_state(root)
+    lines.append(f"index: {index_state}")
     gate = status["gate"]
     lines.extend(status.get("recheck_lines") or [])
     lines.append(f"gate: {gate['decision'] or 'n/a'} - {gate['reason']}")
@@ -28,7 +29,8 @@ def check_pack(root, run=None, *, recheck=False):
         from knowledge_builder.research.live_sources import OFFLINE_NOTE
 
         lines.append(OFFLINE_NOTE)
-    return (1 if failures else 0), lines
+    failed = bool(failures) or index_state != "fresh" or bool(gate.get("review_stale"))
+    return (1 if failed else 0), lines
 
 
 def _index_state(root):

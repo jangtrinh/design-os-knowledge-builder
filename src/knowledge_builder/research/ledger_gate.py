@@ -75,6 +75,7 @@ def ledger_evaluation_input(root, run_id, *, recheck=False):
         execution_not_applicable=state.get("execution_applicability") == "not_applicable",
         execution_reason=_execution_reason(state),
         review_failure=review["failure"],
+        review_stale=bool(review.get("stale", False)),
         version_na_confirmed=review["confirm_version_na"],
         execution_na_confirmed=review["confirm_execution_na"],
     )

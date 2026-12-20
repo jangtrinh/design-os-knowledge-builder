@@ -11,7 +11,7 @@ from knowledge_builder.pack.init_pack import PackError, read_pack
 from knowledge_builder.pack.publisher_kinds import publisher_kind_conflicts
 from knowledge_builder.research.ledger import AtomicResearchLedger
 from knowledge_builder.research.ledger_gate import LedgerGateError, ledger_evaluation_input
-from knowledge_builder.research.saturation import backfill_count, cited_quotes, measure_rounds
+from knowledge_builder.research.saturation import backfill_count, cited_quotes, measure_rounds, uncited_novel_by_round
 from knowledge_builder.research.stopping_gate import evaluate_stopping_gate
 from knowledge_builder.verify import verify_root
 
@@ -29,15 +29,16 @@ def load_pack(root):
 
 def gate_report(root, run, *, recheck=False):
     if not run:
-        return {"decision": None, "reason": "no run: pass --run or add pack.json", "hard_gates_passed": None, "saturation_passed": None}, []
+        return {"decision": None, "reason": "no run: pass --run or add pack.json", "hard_gates_passed": None, "saturation_passed": None, "review_stale": False}, []
     try:
         evaluation = ledger_evaluation_input(root, run, recheck=recheck)
         decision = evaluate_stopping_gate(evaluation)
     except (LedgerGateError, ContainmentError, OSError, ValueError) as exc:
-        return {"decision": None, "reason": f"not evaluated: {exc}", "hard_gates_passed": None, "saturation_passed": None}, []
+        return {"decision": None, "reason": f"not evaluated: {exc}", "hard_gates_passed": None, "saturation_passed": None, "review_stale": False}, []
     lines = list(getattr(evaluation, "recheck_lines", ()) or ())
     return {"decision": decision.state.value, "reason": decision.reason,
-            "hard_gates_passed": decision.hard_gates_passed, "saturation_passed": decision.saturation_passed}, lines
+            "hard_gates_passed": decision.hard_gates_passed, "saturation_passed": decision.saturation_passed,
+            "review_stale": bool(getattr(evaluation, "review_stale", False))}, lines
 
 
 def ledger_report(root, run, promoted):
@@ -48,15 +49,49 @@ def ledger_report(root, run, promoted):
         atoms = AtomicResearchLedger(run, base_dir=root / "_evidence").load_atoms()
     except (ContainmentError, OSError, ValueError, TypeError):
         return None, None
-    rows, trailing, last = measure_rounds(atoms, cited_quotes(root))
+    cited = cited_quotes(root)
+    rows, trailing, last = measure_rounds(atoms, cited)
+    uncited_by_round = uncited_novel_by_round(atoms, cited)
     saturation = {
         "rounds": [{"round": r, "atoms": n, "novel": novel, "before": before, "delta": delta} for r, n, novel, before, delta in rows],
         "consecutive_low_delta_rounds": trailing,
         "last_weighted_delta": last,
         "material": True,
         "backfill_atoms": backfill_count(atoms),
+        "uncited_novel_atoms": sum(uncited for uncited, _total in uncited_by_round.values()),
     }
     return len([a for a in atoms if (run, a.id) not in promoted]), saturation
+
+
+def extra_runs_report(root, primary_run, promoted):
+    """Non-symlink run directories under _evidence/ (other than primary_run) with evidence.jsonl or claim references."""
+    evidence = Path(root) / "_evidence"
+    if evidence.is_symlink() or not evidence.is_dir():
+        return []
+    referenced = {r for r, _a in promoted if isinstance(r, str) and r}
+    found = []
+    for child in sorted(evidence.iterdir(), key=lambda p: p.name):
+        if child.name == primary_run or child.is_symlink() or not child.is_dir():
+            continue
+        ledger_file = child / "evidence.jsonl"
+        ledger_symlink = ledger_file.is_symlink()
+        has_ledger = ledger_file.is_file() and not ledger_symlink
+        if not has_ledger and child.name not in referenced:
+            continue
+        if ledger_symlink:
+            found.append({"run": child.name, "atoms": None, "unpromoted_atoms": None})
+            continue
+        if not has_ledger:
+            found.append({"run": child.name, "atoms": 0, "unpromoted_atoms": 0})
+            continue
+        try:
+            atoms = AtomicResearchLedger(child.name, base_dir=evidence).load_atoms()
+        except (ContainmentError, OSError, ValueError, TypeError):
+            found.append({"run": child.name, "atoms": None, "unpromoted_atoms": None})
+            continue
+        unpromoted = sum(1 for a in atoms if (child.name, a.id) not in promoted)
+        found.append({"run": child.name, "atoms": len(atoms), "unpromoted_atoms": unpromoted})
+    return found
 
 
 def build_status(root, run=None, *, recheck=False):
@@ -79,6 +114,7 @@ def build_status(root, run=None, *, recheck=False):
         "claims": graph_counts.claim_figures(root, ontology, graph),
         **graph_counts.coverage(ontology, graph),
         "unpromoted_atoms": unpromoted,
+        "extra_runs": extra_runs_report(root, run, promoted),
         "rejected_actions": rejected_count(root),
         "derived_blocks": derived,
         "deprecated_claims_cited": graph_counts.deprecated_cited(ontology, graph),

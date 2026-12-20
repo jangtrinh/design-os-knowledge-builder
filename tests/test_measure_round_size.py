@@ -89,3 +89,39 @@ class TestMeasureRoundSize(unittest.TestCase):
         self.assertIn("round 3: atoms 3, novel 3, before 10, delta 0.3000 (too small: 3 < 5, not counted)", out)
         self.assertIn("consecutive_low_delta_rounds=1 last_weighted_delta=0.0", out)
         self.assertIn("backfill atoms: 1 (excluded)", out)
+
+    def test_uncited_novel_by_round_warns_in_material_mode_and_status(self):
+        from knowledge_builder.pack.status_report import ledger_report
+        from knowledge_builder.research.ledger import EvidenceAtom
+        from knowledge_builder.research.saturation import uncited_novel_by_round
+
+        atoms = [
+            _atom("a1", 1, "base one quote here for round one"),
+            _atom("a2", 1, "base two quote here for round one"),
+            _atom("a3", 1, "base three quote here for round one"),
+            _atom("a4", 1, "base four quote here for round one"),
+            _atom("a5", 1, "base five quote here for round one"),
+            _atom("b1", 2, "novel one quote here for round two"),
+            _atom("b2", 2, "novel two quote here for round two"),
+            _atom("b3", 2, "novel three quote here for round two"),
+            _atom("b4", 2, "novel four quote here for round two"),
+            _atom("b5", 2, "novel five quote here for round two"),
+        ]
+        objs = [EvidenceAtom(**a) for a in atoms]
+        self.assertEqual(uncited_novel_by_round(objs, {"novel one quote here for round two"}), {2: (4, 5)})
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = _run(
+                ["knowledge-builder", "run", "init", "--root", tmp, "--id", "run-1", "--budget", "5"]
+            )
+            assert code == 0, out + err
+            run = Path(tmp) / "_evidence" / "run-1"
+            (run / "evidence.jsonl").write_text("".join(json.dumps(a) + "\n" for a in atoms), encoding="utf-8")
+            (Path(tmp) / "doc.md").write_text(
+                '<!-- ease:source uri="_evidence/run-1/sources/s.txt" quote="novel one quote here for round two" -->\n',
+                encoding="utf-8",
+            )
+            code, out, err = _run(["knowledge-builder", "run", "measure", "--root", tmp, "--id", "run-1", "--material"])
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("warning: round 2 has 4/5 novel atoms uncited (delta only reflects cited subset)", out)
+            _unpromoted, saturation = ledger_report(Path(tmp), "run-1", set())
+            self.assertEqual(saturation["uncited_novel_atoms"], 4)

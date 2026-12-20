@@ -1,10 +1,9 @@
 """What the graph already holds of a pack, kept current while one plan stages several promotions."""
 
-import re
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
-from knowledge_builder.ontology.action_plan import ActionError
+from knowledge_builder.ontology.action_plan import ActionError, kebab_error, kebab_slug as slug
 from knowledge_builder.ontology.claim_checks import CLAIM_INTERFACE
 from knowledge_builder.ontology.schema import KEBAB
 from knowledge_builder.ontology.source_checks import SOURCE_INTERFACE
@@ -12,17 +11,6 @@ from knowledge_builder.ontology.source_checks import SOURCE_INTERFACE
 
 def normal_url(url):
     return url.strip().rstrip("/")
-
-
-def slug(text, limit):
-    """Lowercase kebab text of at most `limit` characters, cut at a word boundary (an overlong single word is hard-cut)."""
-    full = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    if len(full) <= limit:
-        return full
-    head = full[:limit]
-    if full[limit] != "-" and "-" in head:
-        head = head.rsplit("-", 1)[0]
-    return head.strip("-")
 
 
 def host_of(url):
@@ -55,10 +43,10 @@ class PackState:
         folder = self.ontology.folder_of(kind)
         return f"{folder}/{ident}.md" if folder else f"{ident}.md"
 
-    def new_id(self, wanted, fallback):
+    def new_id(self, wanted, fallback, param="id"):
         if wanted is not None:
             if KEBAB.fullmatch(wanted) is None or wanted in self.taken:
-                raise ActionError(f"parameter 'id': '{wanted}' must be a new kebab-case id")
+                raise ActionError(kebab_error(param, wanted))
             return self.reserve(wanted)
         base, number = slug(fallback, 60) or "item", 1
         ident = base

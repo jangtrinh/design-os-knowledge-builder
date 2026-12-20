@@ -21,7 +21,7 @@ from knowledge_builder.ontology.schema import OntologyError, load_ontology
 
 INDEX_FILE = "index.json"
 
-__all__ = ["ActionError", "run_action", "run_batch", "rebuild_index"]
+__all__ = ["ActionError", "dry_run_batch", "run_action", "run_batch", "rebuild_index"]
 
 
 NATIVE = {
@@ -47,7 +47,13 @@ def run_batch(root, name, items, verify=None):
             raise
 
 
-def _plan(root, name, items):
+def dry_run_batch(root, name, items):
+    """Plan and validate with collect_errors=True and zero disk writes (no lock, backup, log, or index rebuild)."""
+    root = Path(root).resolve()
+    return _plan(root, name, items, collect_errors=True)
+
+
+def _plan(root, name, items, *, collect_errors=False):
     """(stage, [(params, stage texts after that item)])."""
     try:
         ontology = load_ontology(root)
@@ -60,7 +66,7 @@ def _plan(root, name, items):
     if not own_params:
         reject_repeated(items)
     if name in NATIVE:
-        return importlib.import_module(NATIVE[name]).plan_batch(root, ontology, graph, items)
+        return importlib.import_module(NATIVE[name]).plan_batch(root, ontology, graph, items, collect_errors=collect_errors)
     if own_params:
         if len(items) != 1:
             raise ActionError("action create-object does not take a batch")
@@ -72,15 +78,24 @@ def _plan(root, name, items):
     spec = action_spec(ontology, name)
     if len(items) > 1 and any("create-object" in edit for edit in spec.get("edits") or []):
         raise ActionError(f"action {name} creates objects and does not take a batch")
-    stage, steps, ctx = Stage(root, graph), [], Context(root, graph)
+    stage, steps, ctx, errors = Stage(root, graph), [], Context(root, graph), []
     for number, raw in enumerate(items, start=1):
+        saved = (dict(stage.files), dict(stage.graph.by_id), list(stage.graph.all)) if collect_errors else None
         try:
             params = parse_params(spec, graph, raw)
             check_criteria(spec, params, ctx)
             apply_edits(spec, params, stage, ontology)
         except ActionError as exc:
-            raise ActionError(f"item {number}: {exc}" if len(items) > 1 else str(exc)) from exc
+            if saved is not None:
+                stage.files, stage.graph.by_id, stage.graph.all = saved
+            msg = f"item {number}: {exc}" if len(items) > 1 else str(exc)
+            if not collect_errors:
+                raise ActionError(msg) from exc
+            errors.append(msg)
+            continue
         steps.append((params, dict(stage.files)))
+    if errors:
+        raise ActionError("\n".join(errors))
     return stage, steps
 
 

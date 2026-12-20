@@ -168,6 +168,17 @@ class TestRunDriver(unittest.TestCase):
             self.assertEqual(cursor["remaining_budget_calls"], 4)
             self.assertEqual(cursor["round"], 0)
 
+    def test_invalid_claim_type_lists_allowed_values(self):
+        from knowledge_builder.research.ledger import EvidenceAtom, validate_atom
+
+        bad = _atom("_evidence/run-1/sources/note.md")
+        bad["claim_type"] = "BOGUS"
+        with self.assertRaises(ValueError) as caught:
+            validate_atom(EvidenceAtom(**bad), "run-1")
+        msg = str(caught.exception)
+        for allowed in ("BENCHMARK", "CONTRADICTION", "FACT", "FAILURE_MODE", "INFERENCE"):
+            self.assertIn(allowed, msg)
+
 
 if __name__ == "__main__":
     unittest.main()

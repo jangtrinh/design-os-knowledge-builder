@@ -33,6 +33,7 @@ class TestHandEditedIndexIsStale(RootCase):
 
         code, out, err = run_cli(["knowledge-builder", "pack", "check", "--root", str(self.root)])
         text = out + err
+        self.assertEqual(code, 1, text)
         self.assertIn("index: not fresh", text)
         self.assertIn("trust_tier", text)
         self.assertIn("links_out", text)

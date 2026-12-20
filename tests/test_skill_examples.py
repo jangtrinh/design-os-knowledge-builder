@@ -146,3 +146,117 @@ class TestBrokenExamples(BuiltExamples):
         for script in ("build.py", "validate.py", "look.py"):
             done = subprocess.run([sys.executable, "-B", str(SKILL / script), "--help"], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, script)
+
+
+class TestValidateReviewFailClosed(BuiltExamples):
+    def _bound(self, root, **overrides):
+        import hashlib
+        sys.path.insert(0, str(REPO / "src"))
+        from knowledge_builder.research.review_check import claims_digest, digest_file
+
+        run_dir = next((root / "_evidence").iterdir())
+        body = {
+            "reviewer_runtime": "claude-opus-5-5",
+            "verdict": "pass",
+            "note": "",
+            "reviewed_at": "2026-10-13T00:00:00+00:00",
+            "ledger_sha256": digest_file(run_dir / "evidence.jsonl"),
+            "captures_sha256": digest_file(run_dir / "captures.jsonl"),
+            "claims_sha256": claims_digest(root),
+            "confirm_version_na": False,
+            "confirm_execution_na": False,
+            "sources": [],
+        }
+        body.update(overrides)
+        (run_dir / "review.json").write_text(json.dumps(body), encoding="utf-8")
+        return run_dir
+
+    def test_missing_researcher_runtime_fails_closed(self):
+        root = self.mutate(DOC)
+        run_dir = next((root / "_evidence").iterdir())
+        state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        state.pop("researcher_runtime")
+        (run_dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        line = self.only_line(root, "review")
+        self.assertIn("researcher_runtime", line)
+
+    def test_bound_review_fresh_passes_and_unbound_verdict_fails(self):
+        root = self.mutate(DOC)
+        self._bound(root)
+        code, lines, err = validate(root)
+        self.assertEqual(code, 0, (lines, err))
+        self.assertEqual(lines[0], "ok")
+
+        run_dir = next((root / "_evidence").iterdir())
+        (run_dir / "review.json").write_text(json.dumps({"verdict": "pass", "reviewer_runtime": "claude-opus-5-5"}), encoding="utf-8")
+        self.only_line(root, "review")
+
+    def test_bound_review_stale_evidence_captures_and_claims_fail(self):
+        for field, needle in (
+            ("ledger_sha256", "evidence.jsonl"),
+            ("captures_sha256", "captures.jsonl"),
+            ("claims_sha256", "claims"),
+        ):
+            with self.subTest(field=field):
+                root = self.mutate(DOC)
+                self._bound(root, **{field: "0" * 64})
+                line = self.only_line(root, "review")
+                self.assertIn("review is stale", line)
+                self.assertIn(needle, line)
+
+    def test_sources_key_triggers_bound_validation_and_bad_sources_fail(self):
+        root = self.mutate(DOC)
+        run_dir = next((root / "_evidence").iterdir())
+        (run_dir / "review.json").write_text(
+            json.dumps({"passed": True, "reviewer_runtime": "claude-opus-5-5", "sources": []}),
+            encoding="utf-8",
+        )
+        self.only_line(root, "review")
+
+        bad_sources = [
+            ["not-a-dict"],
+            [{"path": "_evidence/r/sources/a.txt", "status": "unreachable", "quotes_found": 0, "quotes_total": 1, "missing_atoms": ["a1"]}],
+            [{"path": "_evidence/r/sources/a.txt", "status": "ok", "quotes_found": 0, "quotes_total": 1, "missing_atoms": []}],
+            [{"path": "_evidence/r/sources/a.txt", "status": "ok", "quotes_found": 1, "quotes_total": 1, "missing_atoms": ["a1"]}],
+        ]
+        for sources in bad_sources:
+            with self.subTest(sources=sources):
+                root = self.mutate(DOC)
+                self._bound(root, sources=sources)
+                self.only_line(root, "review")
+
+    def test_symlinked_review_or_state_fails_closed(self):
+        for target_name in ("review.json", "state.json"):
+            with self.subTest(target=target_name):
+                root = self.mutate(DOC)
+                run_dir = next((root / "_evidence").iterdir())
+                target = run_dir / target_name
+                saved = root.parent / f"real-{target_name}"
+                saved.write_bytes(target.read_bytes())
+                target.unlink()
+                target.symlink_to(saved)
+                line = self.only_line(root, "review")
+                self.assertIn("symlink", line)
+
+    def test_missing_review_check_stale_reason_exits_2(self):
+        import importlib.util
+        import io
+        from unittest.mock import patch
+
+        root = self.mutate(DOC)
+        self._bound(root)
+        spec = importlib.util.spec_from_file_location("validate_mod", SKILL / "validate.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        import knowledge_builder.research as research_pkg
+        fake_mod = type("OldReviewCheck", (), {"load_review": staticmethod(lambda _d: {"reviewer_runtime": "claude-opus-5-5", "verdict": "pass", "sources": []})})
+        stderr = io.StringIO()
+        with (
+            patch.dict(sys.modules, {"knowledge_builder.research.review_check": fake_mod}),
+            patch.object(research_pkg, "review_check", fake_mod),
+            patch("sys.argv", ["validate.py", "--root", str(root)]),
+            patch("sys.stderr", stderr),
+        ):
+            code = mod.main()
+        self.assertEqual(code, 2, stderr.getvalue())
+        self.assertIn("could not run", stderr.getvalue())

@@ -15,7 +15,7 @@ from knowledge_builder.containment import ContainmentError, read_text_nofollow, 
 from knowledge_builder.research.capture_log import canonical_path
 from knowledge_builder.research.review_find import must_find_atoms
 
-__all__ = ["assess", "claims_digest", "digest_file", "load_review", "must_find_atoms"]
+__all__ = ["assess", "claims_digest", "digest_file", "load_review", "must_find_atoms", "stale_reason"]
 
 _HEX = frozenset("0123456789abcdef")
 
@@ -118,7 +118,7 @@ def _same(recorded, current):
     return recorded.lower() == current.lower()
 
 
-def _stale_reason(review, root, run_id):
+def stale_reason(review, root, run_id):
     run = Path(root) / "_evidence" / run_id
     if not _same(review.get("ledger_sha256"), digest_file(run / "evidence.jsonl")):
         return "review is stale: evidence.jsonl changed after review"
@@ -172,6 +172,7 @@ def assess(root, run_id, state, must_find, sources=None, quotes=None):
     view = {
         "passed": False,
         "failure": None,
+        "stale": False,
         "confirm_version_na": False,
         "confirm_execution_na": False,
         "found_paths": frozenset(),
@@ -179,9 +180,10 @@ def assess(root, run_id, state, must_find, sources=None, quotes=None):
     review = load_review(Path(root) / "_evidence" / run_id)
     if review is None or not _separated(review, state):
         return view
-    stale = _stale_reason(review, root, run_id)
+    stale = stale_reason(review, root, run_id)
     if stale:
         view["failure"] = stale
+        view["stale"] = True
         return view
     view["confirm_version_na"] = review.get("confirm_version_na") is True
     view["confirm_execution_na"] = review.get("confirm_execution_na") is True

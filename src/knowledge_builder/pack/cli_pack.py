@@ -59,7 +59,7 @@ def register_pack(subparsers, parser_class):
     status.add_argument("--json", action="store_true", help="Print the report as JSON")
     status.set_defaults(func=cmd_pack_status)
 
-    check = commands.add_parser("check", help="verify --claims, coverage, index freshness and the gate; exit 0 only if verify passes")
+    check = commands.add_parser("check", help="verify --claims, coverage, index freshness and the gate; exit 0 only if verify, index and review is not stale")
     check.add_argument("--root", required=True, help="Pack root")
     check.add_argument("--run", default=None, help="Run id (default: pack.json)")
     check.add_argument(
