@@ -93,24 +93,54 @@ def contradiction_failures(root):
 def review_failures(root, run):
     path = Path(root) / "_evidence" / run / "review.json"
     where = f"_evidence/{run}/review.json"
+    state_path = path.parent / "state.json"
+    if path.is_symlink() or state_path.is_symlink():
+        return [f"review: refusing symlinked {where} or state.json: replace with a regular file"]
     if not path.is_file():
         return [f"review: {where} is missing: a reviewer on a different runtime must write it"]
     try:
         review = json.loads(path.read_text(encoding="utf-8"))
-        state = json.loads((path.parent / "state.json").read_text(encoding="utf-8"))
+        state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [f"review: {where} or state.json is not readable JSON: rewrite it as an object"]
-    if not isinstance(review, dict):
-        return [f"review: {where} is not a JSON object: rewrite it"]
-    runtime = review.get("reviewer_runtime")
-    # A fixture review may say passed. A review from `run review` says verdict pass.
-    # The stopping gate does not accept `passed` on its own; it re-checks the bound file.
-    if review.get("passed") is not True and review.get("verdict") != "pass":
+    if not isinstance(review, dict) or not isinstance(state, dict):
+        return [f"review: {where} or state.json is not a JSON object: rewrite it"]
+    researcher = state.get("researcher_runtime")
+    if not isinstance(researcher, str) or not researcher.strip():
+        return ["review: state.json has no researcher_runtime: record researcher_runtime before certifying"]
+    bound_keys = ("verdict", "ledger_sha256", "captures_sha256", "claims_sha256", "sources")
+    if any(key in review for key in bound_keys):
+        from knowledge_builder.research import review_check
+
+        loaded = review_check.load_review(path.parent)
+        if loaded is None:
+            return [f"review: {where} is missing bound review fields or is malformed: re-run run review"]
+        if loaded.get("verdict") != "pass":
+            return [f"review: {where} verdict is not pass: fix the findings and re-review"]
+        runtime = loaded.get("reviewer_runtime")
+        if runtime.strip() == researcher.strip():
+            return [f"review: reviewer_runtime equals researcher_runtime ({runtime.strip()}): review on a different runtime"]
+        stale = review_check.stale_reason(loaded, root, run)
+        if stale:
+            return [f"review: {stale}"]
+        for entry in loaded["sources"]:
+            if not isinstance(entry, dict) or entry.get("status") != "ok":
+                bad = entry.get("path", "source") if isinstance(entry, dict) else "source"
+                return [f"review: {where} reports source {bad} is not ok: fix the source and re-review"]
+            missing = entry.get("missing_atoms")
+            found = entry.get("quotes_found")
+            total = entry.get("quotes_total")
+            if not isinstance(missing, list) or missing or type(found) is not int or type(total) is not int or found != total:
+                return [f"review: {where} reports missing quote(s) for source {entry.get('path', 'source')}: fix and re-review"]
+        return []
+    # A bare fixture review (no verdict or hash fields) is accepted only when passed is True
+    # and researcher_runtime differs from reviewer_runtime; the stopping gate still requires a bound file.
+    if review.get("passed") is not True:
         return [f"review: {where} verdict is not pass: fix the findings and re-review"]
+    runtime = review.get("reviewer_runtime")
     if not isinstance(runtime, str) or not runtime.strip():
         return [f"review: {where} has no reviewer_runtime: name the runtime that reviewed"]
-    researcher = state.get("researcher_runtime")
-    if isinstance(researcher, str) and runtime.strip() == researcher.strip():
+    if runtime.strip() == researcher.strip():
         return [f"review: reviewer_runtime equals researcher_runtime ({runtime.strip()}): review on a different runtime"]
     return []
 
@@ -143,7 +173,7 @@ def main():
                      for c in status["publisher_kind_conflicts"]]
         failures += contradiction_failures(root)
         failures += review_failures(root, run)
-    except (CannotRun, OSError, ValueError, KeyError, ImportError) as exc:
+    except (CannotRun, OSError, ValueError, KeyError, ImportError, AttributeError) as exc:
         print(f"runtime: could not run: {exc}", file=sys.stderr)
         return 2
     if failures:

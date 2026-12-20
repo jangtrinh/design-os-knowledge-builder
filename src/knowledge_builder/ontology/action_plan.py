@@ -1,5 +1,7 @@
 """Turn an action spec plus parameters into staged file edits. Nothing here writes to disk."""
 
+import re
+
 from knowledge_builder.containment import ContainmentError, read_text_inside
 from knowledge_builder.frontmatter import FrontmatterError, parse_frontmatter
 from knowledge_builder.ontology import action_edits
@@ -15,6 +17,26 @@ BARE_KEYS = {"object", "target", "link_type"}
 
 class ActionError(ValueError):
     """An action cannot run, or its result was rejected."""
+
+
+def kebab_slug(text, limit=60):
+    """Lowercase kebab text of at most `limit` characters, cut at a word boundary (an overlong single word is hard-cut)."""
+    full = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    if len(full) <= limit:
+        return full
+    head = full[:limit]
+    if full[limit] != "-" and "-" in head:
+        head = head.rsplit("-", 1)[0]
+    return head.strip("-")
+
+
+def kebab_error(key, value):
+    message = f"parameter '{key}': '{value}' must be a new kebab-case id"
+    if KEBAB.fullmatch(value) is None:
+        hint = kebab_slug(value, 60)
+        if hint and hint != value:
+            message = f"{message}; did you mean '{hint}'?"
+    return message
 
 
 def action_spec(ontology, name):
@@ -40,7 +62,7 @@ def parse_params(spec, graph, raw):
         if kind == "object_id" and graph.get(value) is None:
             raise ActionError(f"parameter '{key}': unknown object '{value}'")
         if kind == "id" and (KEBAB.fullmatch(value) is None or graph.get(value) is not None):
-            raise ActionError(f"parameter '{key}': '{value}' must be a new kebab-case id")
+            raise ActionError(kebab_error(key, value))
         params[key] = value
     return params
 

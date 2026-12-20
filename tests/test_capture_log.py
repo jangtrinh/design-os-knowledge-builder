@@ -180,3 +180,37 @@ class CaptureLogTests(unittest.TestCase):
         text = (self.root / "_evidence" / "r1" / "sources" / "big.txt").read_text(encoding="utf-8")
         body = text.split("\n\n", 1)[1]
         self.assertLessEqual(len(body.encode("utf-8")), 32)
+
+    def test_is_attested_rejects_local_missing_and_non_string_origin(self):
+        from knowledge_builder.research.capture_log import (
+            VALID_ORIGINS,
+            append_record,
+            attestation_failure,
+            is_attested,
+        )
+
+        self.assertEqual(VALID_ORIGINS, frozenset({"fetched", "from-file", "executed"}))
+        rel = "_evidence/r1/sources/hand.txt"
+        target = self.root / rel
+        target.write_text("Captured body text for attestation testing.\n", encoding="utf-8")
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+
+        bad_rows = [
+            {"path": rel, "sha256": digest, "origin": "local"},
+            {"path": rel, "sha256": digest},
+            {"path": rel, "sha256": digest, "origin": ""},
+            {"path": rel, "sha256": digest, "origin": ["fetched"]},
+        ]
+        for row in bad_rows:
+            with self.subTest(row=row):
+                self.assertFalse(is_attested([row], rel, digest))
+
+        log_file = self.root / "_evidence" / "r1" / "captures.jsonl"
+        log_file.write_text("".join(json.dumps(row) + "\n" for row in bad_rows), encoding="utf-8")
+        self.assertIn("unattested capture", attestation_failure(self.root, rel) or "")
+
+        for origin in ("fetched", "from-file", "executed"):
+            with self.subTest(origin=origin):
+                self.assertTrue(is_attested([{"path": rel, "sha256": digest, "origin": origin}], rel, digest))
+        append_record(self.root, "r1", {"path": rel, "sha256": digest, "origin": "from-file"})
+        self.assertIsNone(attestation_failure(self.root, rel))

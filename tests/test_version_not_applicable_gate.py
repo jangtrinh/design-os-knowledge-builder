@@ -285,6 +285,38 @@ class TestExecutionNotApplicable(unittest.TestCase):
             self.assertFalse(decision.hard_gates_passed)
             self.assertIn("execution_reason is missing", decision.reason)
 
+    def test_stale_review_suppresses_na_confirmation_subreasons_and_fails_closed(self):
+        decision = evaluate_stopping_gate(
+            _passing(
+                has_execution_proof=False,
+                is_target_version_matched=False,
+                version_not_applicable=True,
+                version_reason="no target library",
+                version_na_confirmed=False,
+                execution_not_applicable=True,
+                execution_reason="no executable code",
+                execution_na_confirmed=False,
+                independent_review_passed=False,
+                review_stale=True,
+                review_failure="review is stale: evidence.jsonl changed after review",
+            )
+        )
+        self.assertEqual(decision.state, TerminationState.DEEPEN)
+        self.assertFalse(decision.hard_gates_passed)
+        self.assertIn("review is stale: evidence.jsonl changed after review", decision.reason)
+        self.assertNotIn("Version declared not applicable but the review did not confirm it", decision.reason)
+        self.assertNotIn("Execution declared not applicable but the review did not confirm it", decision.reason)
+
+    def test_review_stale_blocks_stop_sufficient_even_if_independent_review_passed(self):
+        decision = evaluate_stopping_gate(
+            _passing(
+                independent_review_passed=True,
+                review_stale=True,
+                review_failure="review is stale: captures.jsonl changed after review",
+            )
+        )
+        self.assertNotEqual(decision.state, TerminationState.STOP_SUFFICIENT)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,12 @@ def status_text(report):
         f"derived blocks: {report['derived_blocks']}",
         f"verify --claims failures: {report['verify']['failures']}",
     ]
+    if report.get("extra_runs"):
+        summary = ", ".join(
+            f"{item['run']} ({_value(item['unpromoted_atoms'])} unpromoted)"
+            for item in report["extra_runs"]
+        )
+        lines.insert(6, f"extra runs: {summary}")
     for item in report["deprecated_claims_cited"]:
         lines.append(f"deprecated claim {item['claim']} (use {item['superseded_by']}) still cited by: {', '.join(item['documents'])}  (re-link or re-word)")
     lines.extend(warning_lines(report["publisher_kind_conflicts"]))

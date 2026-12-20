@@ -1,7 +1,16 @@
 """Hosts that serve or mirror other publishers' work: their name says where a page lives, not who published it."""
 
 HOSTING_HOSTS = (
-    "web.archive.org", "raw.githubusercontent.com", "githubusercontent.com", "github.com", "arxiv.org", "hackmd.io",
+    "web.archive.org",
+    "raw.githubusercontent.com",
+    "githubusercontent.com",
+    "github.com",
+    "arxiv.org",
+    "hackmd.io",
+    "drive.google.com",
+    "docs.google.com",
+    "huggingface.co",
+    "isca-archive.org",
 )
 
 

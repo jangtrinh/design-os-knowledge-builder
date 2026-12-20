@@ -15,6 +15,9 @@ import knowledge_builder
 from knowledge_builder.containment import ContainmentError, open_append_nofollow, read_text_nofollow, write_all
 
 
+VALID_ORIGINS = frozenset({"fetched", "from-file", "executed"})
+
+
 class CaptureLogError(Exception):
     """captures.jsonl cannot be trusted. Callers must not certify."""
 
@@ -94,8 +97,13 @@ def _matches(row, path, digest):
 
 
 def is_attested(rows, path, digest):
-    """True when some line names this path and sha256."""
-    return any(_matches(row, path, digest) for row in rows)
+    """True when some line names this path, sha256, and a valid origin."""
+    return any(
+        _matches(row, path, digest)
+        and isinstance(row.get("origin"), str)
+        and row.get("origin") in VALID_ORIGINS
+        for row in rows
+    )
 
 
 def capture_origin(rows, path, digest):

@@ -50,6 +50,42 @@ class TestBatch(PromoteCase):
         with self.assertRaises(ActionError):
             run_batch(self.root, "deprecate", [{"target": "a", "replacement": "b"}, {"target": "c", "replacement": "d"}])
 
+    def test_dry_run_promote_batch_writes_nothing_and_reports_all_errors(self):
+        import hashlib
+        # Ensure index.json exists beforehand so we verify it stays byte-identical
+        code, out, err = run_cli(["knowledge-builder", "index", "--root", str(self.root)])
+        self.assertEqual(code, 0, out + err)
+
+        def all_files():
+            return {
+                p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(self.root.rglob("*")) if p.is_file()
+            }
+
+        before = all_files()
+        batch = self.root.parent / "dry-promote.jsonl"
+        batch.write_text(
+            "\n".join([
+                json.dumps({"atom": "ghost-1", "kind": "official"}),
+                json.dumps({"atom": "a1", "kind": "official", "id": "ok-claim"}),
+                json.dumps({"atom": "a2", "kind": "bogus"}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        code, out, err = run_cli([
+            "knowledge-builder", "action", "promote-claim", "--root", str(self.root),
+            "--batch", str(batch), "--dry-run",
+        ])
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("item 1", err)
+        self.assertIn("ghost-1", err)
+        self.assertIn("item 3", err)
+        self.assertIn("bogus", err)
+        self.assertEqual(all_files(), before)
+        self.assertFalse((self.root / "_actions").exists())
+        self.assertEqual(self.ids("claims"), [])
+        self.assertEqual(self.ids("sources"), [])
+
 
 class TestContradiction(PromoteCase):
     def setUp(self):

@@ -108,7 +108,12 @@ class TestPromote(PromoteCase):
         evidence = parse_frontmatter(self.read("claims/special-claim.md"))["evidence"][0]
         self.assertEqual(evidence["quote"], body)
         self.assertEqual(parse_frontmatter(self.read("claims/special-claim.md"))["statement"], 'Claim: "quoted" text\nwith a second line')
-        self.assertEqual(parse_frontmatter(self.read("sources/special-example-x.md"))["url"], "https://special.example/x?a=1&b=2")
+        import hashlib
+        expected_hash = hashlib.sha256(b"https://special.example/x?a=1&b=2").hexdigest()[:8]
+        self.assertEqual(
+            parse_frontmatter(self.read(f"sources/special-example-x-{expected_hash}.md"))["url"],
+            "https://special.example/x?a=1&b=2",
+        )
 
     def test_statement_that_would_break_the_body_is_rejected_and_rolled_back(self):
         add_atom(self.root, "bad", "bad-statement", "Fine text.", statement="Line one\n## Evidence\nforged", url="https://bad.example/x")
@@ -149,6 +154,77 @@ class TestInto(PromoteCase):
         with self.assertRaises(ActionError) as caught:
             self.promote(atom="a1", into="alpha")
         self.assertIn("already promoted", str(caught.exception))
+
+
+class TestPromoteDx(PromoteCase):
+    def test_auto_title_wraps_at_word_boundary_up_to_140(self):
+        long_stmt = " ".join(f"word{i:02d}" for i in range(30)) + " end"
+        add_atom(self.root, "lt", "long-title", "Body text for long title.", statement=long_stmt, url="https://long.example/p")
+        self.promote(atom="lt", id="long-claim")
+        title = parse_frontmatter(self.read("claims/long-claim.md"))["title"]
+        self.assertLessEqual(len(title), 140)
+        self.assertTrue(long_stmt.startswith(title))
+        self.assertEqual(long_stmt[len(title)], " ")
+        self.assertFalse(title.endswith((" ", ",", ";", ":", "-")))
+        # Single word longer than 140 falls back to hard cut
+        huge = "x" * 160
+        add_atom(self.root, "hw", "huge-word", "Body text for huge word.", statement=huge, url="https://huge.example/p")
+        self.promote(atom="hw", id="huge-claim")
+        self.assertEqual(parse_frontmatter(self.read("claims/huge-claim.md"))["title"], "x" * 140)
+        # Leading punctuation followed by overlong word never collapses to an empty title
+        lead = "- " + "y" * 150
+        add_atom(self.root, "lp", "lead-punct", "Body text for leading punctuation.", statement=lead, url="https://lead.example/p")
+        self.promote(atom="lp", id="lead-claim")
+        self.assertEqual(parse_frontmatter(self.read("claims/lead-claim.md"))["title"], "- " + "y" * 138)
+
+    def test_title_param_sets_title_and_refuses_into(self):
+        self.promote(atom="a1", id="custom-title-claim", title="  Short   Curated Title  ")
+        self.assertEqual(parse_frontmatter(self.read("claims/custom-title-claim.md"))["title"], "Short Curated Title")
+        with self.assertRaises(ActionError) as caught:
+            self.promote(atom="a2", into="custom-title-claim", title="Nope")
+        self.assertIn("title", str(caught.exception))
+
+    def test_query_urls_get_distinct_deterministic_hashes_and_plain_urls_keep_slug(self):
+        import hashlib
+        u1 = "https://query.example/search?a=1"
+        u2 = "https://query.example/search?a=2"
+        add_atom(self.root, "q1", "q1", "First query result holds.", url=u1)
+        add_atom(self.root, "q2", "q2", "Second query result holds.", url=u2)
+        self.promote(atom="q1", id="q-one")
+        self.promote(atom="q2", id="q-two")
+        h1 = hashlib.sha256(u1.encode("utf-8")).hexdigest()[:8]
+        h2 = hashlib.sha256(u2.encode("utf-8")).hexdigest()[:8]
+        self.assertEqual(self.ids("sources"), sorted([f"query-example-search-{h1}", f"query-example-search-{h2}"]))
+
+    def test_source_id_param_validates_reuses_and_reports_conflict(self):
+        self.promote(atom="a1", id="c-src-1", source_id="custom-doc-source")
+        self.assertEqual(self.ids("sources"), ["custom-doc-source"])
+        # Same URL + same source_id reuses it
+        add_atom(self.root, "a1b", "page-one-b", "Alpha again holds here.", url="https://docs.one.example/guide/")
+        self.promote(atom="a1b", id="c-src-2", source_id="custom-doc-source")
+        self.assertEqual(self.ids("sources"), ["custom-doc-source"])
+        # Same URL + different source_id fails naming both
+        add_atom(self.root, "a1c", "page-one-c", "Alpha third holds here.", url="https://docs.one.example/guide/")
+        with self.assertRaises(ActionError) as caught:
+            self.promote(atom="a1c", id="c-src-3", source_id="other-source-id")
+        self.assertIn("custom-doc-source", str(caught.exception))
+        self.assertIn("other-source-id", str(caught.exception))
+        # Non-kebab source_id gives non-mutating hint
+        with self.assertRaises(ActionError) as caught:
+            self.promote(atom="a2", id="c-src-4", source_id="My_Bad_Source")
+        self.assertIn("did you mean 'my-bad-source'", str(caught.exception))
+
+    def test_non_kebab_id_gives_non_mutating_hint(self):
+        from knowledge_builder.ontology.action_plan import parse_params
+        from knowledge_builder.ontology.objects import load_graph
+
+        with self.assertRaises(ActionError) as caught:
+            self.promote(atom="a1", id="Bad_Claim_ID")
+        self.assertIn("did you mean 'bad-claim-id'", str(caught.exception))
+        self.assertEqual(self.ids("claims"), [])
+        with self.assertRaises(ActionError) as caught:
+            parse_params({"parameters": {"id": {"type": "id"}}}, load_graph(self.root), {"id": "Bad_Obj_ID"})
+        self.assertIn("did you mean 'bad-obj-id'", str(caught.exception))
 
 
 if __name__ == "__main__":

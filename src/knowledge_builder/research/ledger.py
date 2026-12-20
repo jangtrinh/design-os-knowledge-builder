@@ -92,7 +92,7 @@ def validate_atom(atom, run_id):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} must be a non-empty string")
     if atom.claim_type not in CLAIM_TYPES:
-        raise ValueError(f"claim_type is not allowed: {atom.claim_type}")
+        raise ValueError(f"claim_type is not allowed: {atom.claim_type} (allowed: {', '.join(sorted(CLAIM_TYPES))})")
     if atom.run_id != run_id:
         raise ValueError(f"run_id must be {run_id}")
     if not isinstance(atom.verified_by_code, bool):

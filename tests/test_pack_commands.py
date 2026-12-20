@@ -27,9 +27,13 @@ class TestInit(PackInitCase):
     def test_scaffolds_the_root(self):
         code, out, err = self.init("--require", "c-one", "--require", "c-two", "--budget", "40")
         self.assertEqual(code, 0, out + err)
-        for rel in ("ontology.yaml", "pack.json", "claims", "sources", "_templates/claim.md.tmpl", "_templates/concept.md.tmpl",
+        for rel in ("ontology.yaml", "pack.json", ".gitignore", "claims", "sources", "_templates/claim.md.tmpl", "_templates/concept.md.tmpl",
                     "_evidence/demo-1/state.json", "_evidence/demo-1/evidence.jsonl", "_evidence/demo-1/sources"):
             self.assertTrue((self.root / rel).exists(), rel)
+        self.assertEqual(
+            self.read(".gitignore").splitlines(),
+            ["_actions/.lock", "_actions/.root.lock", "_evidence/*/evidence.jsonl.lock"],
+        )
         state = json.loads(self.read("_evidence/demo-1/state.json"))
         self.assertEqual((state["required_claim_ids"], state["budget_total"]), (["c-one", "c-two"], 40))
         self.assertEqual(json.loads(self.read("pack.json")), {"topic": "Demo Topic", "run": "demo-1"})
@@ -134,10 +138,74 @@ class TestStatusAndCheck(PackInitCase):
             self.assertIn(needle, out)
 
     def test_check_exit_0_when_verify_passes_and_prints_the_gate(self):
+        code, out, err = run_cli(["knowledge-builder", "index", "--root", str(self.root)])
+        self.assertEqual(code, 0, out + err)
         code, out, err = pack("check", "--root", str(self.root))
         self.assertEqual(code, 0, out + err)
         self.assertIn("failures: 0", out)
         self.assertIn("gate:", out)
+
+    def test_check_exit_1_on_stale_index(self):
+        code, out, err = run_cli(["knowledge-builder", "index", "--root", str(self.root)])
+        self.assertEqual(code, 0, out + err)
+        with (self.root / "doc-1.md").open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        code, out, err = pack("check", "--root", str(self.root))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("index: not fresh", out)
+
+    def test_check_exit_1_on_stale_review(self):
+        from knowledge_builder.research.review_check import claims_digest, digest_file
+        code, out, err = run_cli(["knowledge-builder", "index", "--root", str(self.root)])
+        self.assertEqual(code, 0, out + err)
+        run_dir = self.root / "_evidence" / "demo-1"
+        state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        state["researcher_runtime"] = "researcher-a"
+        (run_dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        (run_dir / "review.json").write_text(json.dumps({
+            "reviewer_runtime": "reviewer-b",
+            "verdict": "pass",
+            "note": "",
+            "reviewed_at": "2026-10-13T00:00:00+00:00",
+            "ledger_sha256": "0" * 64,
+            "captures_sha256": digest_file(run_dir / "captures.jsonl"),
+            "claims_sha256": claims_digest(self.root),
+            "confirm_version_na": False,
+            "confirm_execution_na": False,
+            "sources": [],
+        }), encoding="utf-8")
+        code, out, err = pack("check", "--root", str(self.root))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("review is stale", out)
+
+    def test_status_discovers_extra_runs(self):
+        code, out, err = run_cli(["knowledge-builder", "run", "init", "--root", str(self.root), "--id", "run-2", "--budget", "10"])
+        self.assertEqual(code, 0, out + err)
+        add_atom(self.root, "b1", "bp1", "Extra run first fact holds.", url="https://extra-one.example/a", run="run-2")
+        add_atom(self.root, "b2", "bp2", "Extra run second fact holds.", url="https://extra-two.example/b", run="run-2")
+        run_action(self.root, "promote-claim", {"atom": "b1", "run": "run-2", "kind": "official", "id": "claim-extra"})
+        # Symlinked run directory must be ignored
+        sym_target = self.root.parent / "sym-run"
+        sym_target.mkdir()
+        (sym_target / "evidence.jsonl").write_text("", encoding="utf-8")
+        (self.root / "_evidence" / "run-sym").symlink_to(sym_target)
+        report = self.status()
+        self.assertEqual(report["unpromoted_atoms"], 1)
+        self.assertEqual(report["extra_runs"], [{"run": "run-2", "atoms": 2, "unpromoted_atoms": 1}])
+        code, out, err = pack("status", "--root", str(self.root))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("extra runs: run-2 (1 unpromoted)", out)
+
+        # Referenced extra run with symlinked evidence.jsonl reports None counts
+        ext_ledger = self.root.parent / "ext-evidence.jsonl"
+        ext_ledger.write_bytes((self.root / "_evidence" / "run-2" / "evidence.jsonl").read_bytes())
+        (self.root / "_evidence" / "run-2" / "evidence.jsonl").unlink()
+        (self.root / "_evidence" / "run-2" / "evidence.jsonl").symlink_to(ext_ledger)
+        from knowledge_builder.pack.status_report import extra_runs_report
+        self.assertEqual(
+            extra_runs_report(self.root, "demo-1", {("run-2", "b1")}),
+            [{"run": "run-2", "atoms": None, "unpromoted_atoms": None}],
+        )
 
     def test_check_exit_1_on_a_verify_failure_and_prints_it(self):
         from tests.capture_support import fit_quote

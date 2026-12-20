@@ -11,6 +11,8 @@ HOSTS = [
     "https://web.archive.org/web/2026/https://x.example/a", "https://raw.githubusercontent.com/o/r/main/a.md",
     "https://github.com/o/r/blob/main/a.md", "https://gist.githubusercontent.com/o/abc", "https://arxiv.org/abs/2404.16130",
     "https://www.arxiv.org/abs/2404.16130", "https://export.arxiv.org/abs/1", "https://hackmd.io/@o/note",
+    "https://drive.google.com/file/d/abc/view", "https://docs.google.com/document/d/abc/edit",
+    "https://huggingface.co/papers/2404.16130", "https://www.isca-archive.org/interspeech_2025/paper.html",
 ]
 
 
@@ -30,10 +32,21 @@ class TestHostingHosts(PackCase):
         self.assertEqual(list((self.root / "sources").glob("*.md")), [])
 
     def test_an_explicit_publisher_is_accepted(self):
-        add_atom(self.root, "a1", "a1", "Body.", url="https://arxiv.org/abs/2404.16130")
-        run_action(self.root, "promote-claim", {"atom": "a1", "kind": "academic", "publisher": "microsoft.com"})
-        (source,) = (self.root / "sources").glob("*.md")
-        self.assertIn('publisher: "microsoft.com"', source.read_text(encoding="utf-8"))
+        cases = [
+            ("a1", "https://arxiv.org/abs/2404.16130", "microsoft.com"),
+            ("a-drive", "https://drive.google.com/file/d/abc/view", "acme.org"),
+            ("a-docs", "https://docs.google.com/document/d/abc/edit", "acme.org"),
+            ("a-hf", "https://huggingface.co/papers/2404.16130", "example-lab.org"),
+            ("a-isca", "https://isca-archive.org/interspeech_2025/paper.html", "isca-author.org"),
+        ]
+        for atom_id, url, publisher in cases:
+            with self.subTest(url=url):
+                add_atom(self.root, atom_id, atom_id, f"Body {atom_id}.", url=url)
+                run_action(self.root, "promote-claim", {"atom": atom_id, "kind": "academic", "publisher": publisher})
+        texts = [p.read_text(encoding="utf-8") for p in (self.root / "sources").glob("*.md")]
+        self.assertEqual(len(texts), len(cases))
+        for _atom_id, _url, publisher in cases:
+            self.assertTrue(any(f'publisher: "{publisher}"' in t for t in texts), publisher)
 
     def test_other_hosts_still_default_to_their_own_host(self):
         for url, publisher in [("https://en.wikipedia.org/wiki/X", "en.wikipedia.org"), ("https://microsoft.github.io/graphrag/", "microsoft.github.io"),

@@ -49,6 +49,7 @@ class StoppingEvaluationInput:
     execution_reason: Optional[str] = None
     # Set when a bound review exists but is stale or a live quote is missing.
     review_failure: Optional[str] = None
+    review_stale: bool = False
     version_na_confirmed: bool = False
     execution_na_confirmed: bool = False
 
@@ -202,6 +203,7 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
         and saturation_passed
         and not probe_remaining
         and inp.independent_review_passed
+        and not getattr(inp, "review_stale", False)
     ):
         parts = [
             "All hard gates satisfied",
@@ -250,7 +252,7 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
         if getattr(inp, "execution_not_applicable", False) is True:
             if exec_na_reason is None:
                 reasons.append("Execution declared not applicable but execution_reason is missing")
-            else:
+            elif not getattr(inp, "review_stale", False):
                 reasons.append("Execution declared not applicable but the review did not confirm it")
         else:
             reasons.append("Missing code execution / test verification proof")
@@ -260,7 +262,7 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
         if getattr(inp, "version_not_applicable", False) is True:
             if na_reason is None:
                 reasons.append("Version declared not applicable but version_reason is missing")
-            else:
+            elif not getattr(inp, "review_stale", False):
                 reasons.append("Version declared not applicable but the review did not confirm it")
         else:
             reasons.append("Target library/framework version mismatch")

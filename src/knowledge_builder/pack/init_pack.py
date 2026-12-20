@@ -12,6 +12,7 @@ from knowledge_builder.ontology.template_files import (
 )
 
 PACK_FILE = "pack.json"
+PACK_GITIGNORE = "_actions/.lock\n_actions/.root.lock\n_evidence/*/evidence.jsonl.lock\n"
 
 
 class PackError(ValueError):
@@ -43,6 +44,7 @@ def init_pack(root, topic, run=None, budget=400, require=(), researcher=None):
         (root / "claims").mkdir()
         (root / "sources").mkdir()
         (root / PACK_FILE).write_text(json.dumps({"topic": topic, "run": run}, indent=2) + "\n", encoding="utf-8")
+        (root / ".gitignore").write_text(PACK_GITIGNORE, encoding="utf-8")
         cmd_run_init(SimpleNamespace(root=str(root), id=run, budget=budget, require=list(require) or None, researcher=researcher))
     except BaseException as exc:
         _undo(root, created_root)

@@ -13,16 +13,25 @@ PARAMS = {"source", "publisher", "kind"}
 EDITED = ("kind", "publisher")
 
 
-def plan_batch(root, ontology, graph, items):
+def plan_batch(root, ontology, graph, items, *, collect_errors=False):
     """(stage, [(params, stage file texts after that item)]). Items see each other's staged results."""
-    stage, steps = Stage(root, graph), []
+    stage, steps, errors = Stage(root, graph), [], []
     for number, raw in enumerate(items, start=1):
+        saved_files = dict(stage.files) if collect_errors else None
         try:
             params = _params(raw)
             _set(ontology, graph, stage, params)
         except (ActionError, EditError) as exc:
-            raise ActionError(f"item {number}: {exc}" if len(items) > 1 else str(exc)) from exc
+            if saved_files is not None:
+                stage.files = saved_files
+            msg = f"item {number}: {exc}" if len(items) > 1 else str(exc)
+            if not collect_errors:
+                raise ActionError(msg) from exc
+            errors.append(msg)
+            continue
         steps.append((params, dict(stage.files)))
+    if errors:
+        raise ActionError("\n".join(errors))
     return stage, steps
 
 

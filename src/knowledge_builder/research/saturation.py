@@ -182,6 +182,31 @@ def _latest_round_all_novel_uncited(atoms, cited):
     return False
 
 
+def uncited_novel_by_round(atoms, cited):
+    """{round: (uncited_count, total_novel_count)} for counted post-baseline rounds with uncited novel atoms."""
+    if cited is None:
+        return {}
+    history = _novel_by_history(atoms)
+    rounds = defaultdict(list)
+    for atom in atoms:
+        if is_backfill(atom):
+            continue
+        rounds[_round_number(atom)].append(atom)
+    out = {}
+    for rnd in sorted(rounds)[1:]:
+        group = rounds[rnd]
+        if len(group) < MIN_COUNTED:
+            continue
+        raw_novel = [atom for atom in group if history[id(atom)]]
+        uncited = sum(
+            1 for atom in raw_novel
+            if not (isinstance(atom.quote, str) and atom.quote.strip() and normalise_newlines(atom.quote) in cited)
+        )
+        if uncited > 0:
+            out[rnd] = (uncited, len(raw_novel))
+    return out
+
+
 def cmd_run_measure(args):
     from knowledge_builder.research.run_state import load_run_state, save_run_state
     from knowledge_builder.research.run_driver import _fail
@@ -199,6 +224,9 @@ def cmd_run_measure(args):
         print(f"round {rnd}: atoms {count}, novel {novel}, before {before}, delta {shown}{suffix}")
     if backfill_count(atoms):
         print(f"backfill atoms: {backfill_count(atoms)} (excluded)")
+    if args.material:
+        for rnd, (uncited, total) in uncited_novel_by_round(atoms, cited).items():
+            print(f"warning: round {rnd} has {uncited}/{total} novel atoms uncited (delta only reflects cited subset)")
     print(f"consecutive_low_delta_rounds={trailing} last_weighted_delta={last}")
     if not args.write_state:
         return

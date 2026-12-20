@@ -6,6 +6,8 @@ The verdict is stored; it is not the exit code.
 """
 
 import json
+import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +15,22 @@ from knowledge_builder.containment import ContainmentError, atomic_write
 from knowledge_builder.research.capture_log import load_captures
 from knowledge_builder.research.live_sources import live_source_findings
 from knowledge_builder.research.review_check import claims_digest, digest_file
+
+_VENDOR_PATTERNS = (
+    ("anthropic", re.compile(r"(?:^|[^a-z0-9])(?:claude|anthropic)")),
+    ("google", re.compile(r"(?:^|[^a-z0-9])(?:gemini|google|antigravity)")),
+    ("openai", re.compile(r"(?:^|[^a-z0-9])(?:gpt|codex|openai|(?:o1|o3|o4)(?:$|[^a-z0-9]))")),
+    ("xai", re.compile(r"(?:^|[^a-z0-9])(?:grok|xai)")),
+    ("meta", re.compile(r"(?:^|[^a-z0-9])(?:llama|meta(?:$|[^a-z0-9]))")),
+)
+
+
+def _vendor_family(runtime):
+    lowered = runtime.strip().lower()
+    for family, pattern in _VENDOR_PATTERNS:
+        if pattern.search(lowered):
+            return family
+    return None
 
 
 def register_review(commands):
@@ -48,8 +66,16 @@ def cmd_run_review(args):
         _fail("reviewer runtime must be non-empty")
     ledger, state = load_run_state(args.root, args.id)
     researcher = state.get("researcher_runtime")
-    if isinstance(researcher, str) and researcher.strip() and reviewer == researcher.strip():
-        _fail("reviewer runtime equals the researcher runtime")
+    if isinstance(researcher, str) and researcher.strip():
+        if reviewer == researcher.strip():
+            _fail("reviewer runtime equals the researcher runtime")
+        researcher_family = _vendor_family(researcher)
+        reviewer_family = _vendor_family(reviewer)
+        if researcher_family and researcher_family == reviewer_family:
+            print(
+                f"warning: reviewer_runtime and researcher_runtime appear to share vendor family '{researcher_family}'",
+                file=sys.stderr,
+            )
     try:
         atoms = ledger.load_atoms()
         rows = load_captures(args.root, args.id)
