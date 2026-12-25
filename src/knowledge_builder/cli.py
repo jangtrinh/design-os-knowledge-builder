@@ -1,8 +1,10 @@
 """Command Line Interface for Design OS Knowledge Builder."""
 
 import argparse
+from http.client import HTTPException
 from pathlib import Path
 import json
+import os
 import sys
 
 from knowledge_builder.containment import ContainmentError
@@ -81,7 +83,7 @@ def cmd_ingest(args):
         else:
             print(f"[-] Unsupported file format: {target}")
             sys.exit(1)
-    except RuntimeError as exc:
+    except (RuntimeError, OSError, HTTPException, ContainmentError) as exc:
         print(f"[-] {exc}", file=sys.stderr)
         sys.exit(1)
 
@@ -148,7 +150,14 @@ def cmd_lint(args):
         print(f"[-] File not found: {path}")
         sys.exit(1)
 
-    content = path.read_text(encoding="utf-8")
+    try:
+        content = path.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        print(f"[-] {path} is not UTF-8 text: {exc}")
+        sys.exit(1)
+    except OSError as exc:
+        print(f"[-] {path} could not be read: {exc}")
+        sys.exit(1)
     errors = []
 
     # Check mandatory headings
@@ -254,7 +263,15 @@ def main():
     register_pack(subparsers, _Parser)
 
     args = parser.parse_args()
-    args.func(args)
+    try:
+        try:
+            args.func(args)
+        finally:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader left (`| head`). Nothing more can be printed, so close quietly and claim no success.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
 
 
 if __name__ == "__main__":
