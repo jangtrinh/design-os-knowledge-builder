@@ -158,7 +158,7 @@ kb run exec --root <knowledge-root> --id <run> --stem <kebab-case-stem> [--timeo
 # When any cited file lacks that line it prints: unattested sources: N: path1, path2
 # verify --claims fails an unattested ontology capture and names the path. There is no backfill.
 
-# Append one atom from stdin. metadata.round is an integer >= 1; metadata.novel is a boolean.
+# Append one atom from stdin. An id the run already has is refused. metadata.round is an integer >= 1; metadata.novel is a boolean.
 kb run record --root <knowledge-root> --id <run> < atom.json
 
 # Per-round novelty: an atom is novel when its quote, after newline normalisation, did not
