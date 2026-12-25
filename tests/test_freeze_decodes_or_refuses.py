@@ -11,6 +11,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from knowledge_builder.processors.page_decoding import decode_page
 from tests.test_ontology_support import run_cli
 
 WESTERN = "The café résumé shows a naïve façade that an old server sends in its own bytes. " * 5
@@ -34,6 +35,9 @@ PAGES = {
     "utf8-bom": (HTML, page(VIET).encode("utf-8-sig"), {}),
     "utf8-called-latin": ("text/html; charset=iso-8859-1", page(VIET).encode("utf-8"), {}),
     "unknown-charset": ("text/html; charset=x-no-such", page(VIET).encode("utf-8"), {}),
+    "utf8-called-utf16": ("text/html; charset=utf-16", page(VIET).encode("utf-8"), {}),
+    "utf8-called-japanese": ("text/html; charset=iso-2022-jp", page(VIET).encode("utf-8"), {}),
+    "stray-nul": (UTF8, page("\x00" + VIET).encode("utf-8"), {}),
     "json": ("application/json", ('{"k": "' + VIET + '"}').encode("utf-8"), {}),
     "undeclared": (HTML, page(WESTERN).encode("cp1252"), {}),
     "pdf": ("application/pdf", b"%PDF-1.7\n" + bytes(range(256)) * 20, {}),
@@ -94,7 +98,8 @@ class TestFreezeDecodesOrRefuses(unittest.TestCase):
         for name, words in (
             ("header", WESTERN), ("quoted-header", WESTERN), ("meta", WESTERN), ("old-meta", JAPANESE),
             ("escape-codes", JAPANESE), ("utf16-bom", VIET), ("utf16-header", VIET), ("utf8-bom", VIET),
-            ("utf8-called-latin", VIET), ("unknown-charset", VIET), ("json", VIET), ("odd-encoding-label", VIET),
+            ("utf8-called-latin", VIET), ("unknown-charset", VIET), ("utf8-called-utf16", VIET),
+            ("utf8-called-japanese", VIET), ("stray-nul", VIET), ("json", VIET), ("odd-encoding-label", VIET),
         ):
             with self.subTest(page=name):
                 code, out, err, text = self.freeze(name)
@@ -103,6 +108,12 @@ class TestFreezeDecodesOrRefuses(unittest.TestCase):
                 self.assertNotIn("\ufffd", text)
                 self.assertNotIn("\ufeff", text)
                 self.assertNotIn("could not be decoded", out + err)
+
+    def test_label_that_names_no_text_charset_is_ignored(self):
+        body = page(WESTERN, '<meta charset="windows-1252">').encode("cp1252")
+        for label in ("base64", "zlib", "rot13", "idna", "undefined", "x" * 300):
+            with self.subTest(label=label):
+                self.assertIn(WESTERN.strip(), decode_page(body, f"text/html; charset={label}"))
 
     def test_body_that_is_not_a_whole_text_page_is_refused_with_the_reason(self):
         for name, reason in (

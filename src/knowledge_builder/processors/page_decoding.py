@@ -20,8 +20,10 @@ _WIDER = {
     "iso8859-1": "cp1252", "ascii": "cp1252", "shift_jis": "cp932",
     "gb2312": "gb18030", "gbk": "gb18030", "euc_kr": "cp949",
 }
-# Their bytes can also pass as UTF-8, so for these the declaration wins.
-_LOOKS_LIKE_UTF8 = ("utf-16", "utf-32", "iso2022", "hz")
+# Their bytes can also pass as UTF-8. The declaration wins only when the mark they always leave is there.
+_LOOKS_LIKE_UTF8 = {"utf-16": b"\x00", "utf-32": b"\x00", "iso2022": b"\x1b", "hz": b"~{"}
+_WIDE = ("utf-16", "utf-32")
+_TAG = re.compile(r"<(?:!doctype|html|head|body|div|p)\b", re.IGNORECASE)
 _CHARSET = re.compile(r"charset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)", re.IGNORECASE)
 _META = re.compile(rb"<meta\b[^>]*?charset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)", re.IGNORECASE)
 _COMPRESSED = {"br", "zstd", "deflate", "compress", "x-compress"}
@@ -43,7 +45,7 @@ def decode_page(blob, content_type=""):
             "and re-run with --from-file page.txt"
         )
     text = _decode(blob, content_type or "")
-    if "\x00" in text[:_HEAD_BYTES]:
+    if "\x00" in text[:_HEAD_BYTES] and not _TAG.search(text[:_META_BYTES]):
         raise ValueError(f"it is not text (Content-Type: {content_type or 'missing'}); pick a page that holds the words")
     return text
 
@@ -53,12 +55,15 @@ def _decode(blob, content_type):
         if blob.startswith(mark):
             return blob.decode(codec, errors="replace")
     declared = _declared(blob, content_type)
-    if declared and declared.startswith(_LOOKS_LIKE_UTF8):
-        return blob.decode(declared, errors="replace")
+    for prefix, mark in _LOOKS_LIKE_UTF8.items():
+        if declared and declared.startswith(prefix) and mark in blob:
+            return blob.decode(declared, errors="replace")
     try:
         return blob.decode("utf-8")
     except UnicodeDecodeError:
-        return blob.decode(declared or "utf-8", errors="replace")
+        # A page with tags and no NUL byte is not UTF-16 or UTF-32, whatever it declares.
+        usable = declared if declared and not declared.startswith(_WIDE) else "utf-8"
+        return blob.decode(usable, errors="replace")
 
 
 def _declared(blob, content_type):
@@ -70,13 +75,13 @@ def _declared(blob, content_type):
     meta = _META.search(blob[:_META_BYTES])
     codec = _text_codec(meta.group(1).decode("ascii")) if meta else None
     # A tag readable as ASCII proves the page is not UTF-16 or UTF-32.
-    return None if codec and codec.startswith(("utf-16", "utf-32")) else codec
+    return None if codec and codec.startswith(_WIDE) else codec
 
 
 def _text_codec(label):
     try:
         name = codecs.lookup(label).name
-        b"".decode(name)
+        b"a".decode(name, errors="replace")  # base64 and the like are codecs, but not text
     except (LookupError, ValueError):
         return None
     return _WIDER.get(name, name)
