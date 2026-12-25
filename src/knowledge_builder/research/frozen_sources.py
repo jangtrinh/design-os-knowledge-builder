@@ -19,8 +19,7 @@ MISSING, CHANGED = "missing", "changed"
 def broken_sources(root, run_id, cited):
     """[(path, problem, [atom ids])] for `cited` = (atom id, source uri, sha256) rows of one run.
 
-    One entry per file. A path outside this run's sources/ is not a frozen source and is left to the callers
-    that already refuse it.
+    One entry per file. A path outside this run's sources/ is not a frozen source: no reader counts it.
     """
     prefix = f"_evidence/{run_id}/sources/"
     found = {}

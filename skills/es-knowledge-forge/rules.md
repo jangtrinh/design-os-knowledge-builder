@@ -20,7 +20,8 @@ a saved page is the same command with `--from-file <saved.html>` (no fetch); a c
 before fetching or running (`budget exhausted (used N of N): the gate will PAUSE_BUDGET`). The quote comes from the
 capture body (after a `Source-URL:`, `Fetched:` or `Command:` header), has at least 6 words and 30 characters, and
 the file counts only when the log matches its path and sha256.
-Rejected when: a quote is shorter than that, sits only in the header, is absent from the body, or the capture is unattested.
+Rejected when: a quote is shorter than that, sits only in the header, is absent from the body, or the capture is unattested;
+or a file the ledger cites is missing or changed after the freeze.
 Home: validate:verify.
 
 ## R3. Every atom carries its round
