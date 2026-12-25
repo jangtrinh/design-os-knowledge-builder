@@ -172,7 +172,10 @@ def main():
         failures += [f"publisher-kind: publisher {c['publisher']} appears as {', '.join(c['kinds'])}: pick one kind"
                      for c in status["publisher_kind_conflicts"]]
         failures += contradiction_failures(root)
-        failures += review_failures(root, run)
+        review = review_failures(root, run)
+        if not review and status["gate"]["decision"] is None:
+            review = [f"review: the gate gave no decision ({status['gate']['reason']}): repair _evidence/{run} and re-review"]
+        failures += review
     except (CannotRun, OSError, ValueError, KeyError, ImportError, AttributeError) as exc:
         print(f"runtime: could not run: {exc}", file=sys.stderr)
         return 2

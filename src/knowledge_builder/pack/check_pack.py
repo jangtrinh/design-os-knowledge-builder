@@ -1,4 +1,7 @@
-"""pack check: verify --claims, coverage, index freshness, gate. Exit 0 only when verify, index, and review is not stale."""
+"""pack check: verify --claims, coverage, index freshness, gate.
+
+Exit 0 only when verify passes, the index is fresh, the gate was evaluated and the review is not stale.
+"""
 
 from knowledge_builder.ontology.query import QueryError, load_fresh_index
 from knowledge_builder.pack.publisher_kinds import warning_lines
@@ -7,7 +10,7 @@ from knowledge_builder.verify import verify_root
 
 
 def check_pack(root, run=None, *, recheck=False):
-    """(exit code, lines). The gate decision is printed and never forced."""
+    """(exit code, lines). The gate decision is printed and never forced: DEEPEN keeps exit 0, no decision does not."""
     root, _ontology, _graph = load_pack(root)
     files, anchors, failures, _derived = verify_root(root, claims=True)
     status = build_status(root, run, recheck=recheck)
@@ -29,7 +32,7 @@ def check_pack(root, run=None, *, recheck=False):
         from knowledge_builder.research.live_sources import OFFLINE_NOTE
 
         lines.append(OFFLINE_NOTE)
-    failed = bool(failures) or index_state != "fresh" or bool(gate.get("review_stale"))
+    failed = bool(failures) or index_state != "fresh" or gate["decision"] is None or bool(gate.get("review_stale"))
     return (1 if failed else 0), lines
 
 

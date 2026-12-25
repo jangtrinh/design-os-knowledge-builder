@@ -65,6 +65,8 @@ def verify_root(root, claims=False):
     failures = []
     found, walk_errors = _markdown_files(root)
     failures.extend(walk_errors)
+    if not found and not walk_errors and not (root / "ontology.yaml").exists():
+        failures.append(f"{root}: no document to check (README.md and _evidence/ are skipped): pass the folder that holds the .md files")
     ontology = _load_ontology(root)
     for path in found:
         files += 1

@@ -42,8 +42,11 @@ def gate_report(root, run, *, recheck=False):
 
 
 def ledger_report(root, run, promoted):
-    """(unpromoted atom count or None, saturation dict or None)."""
-    if not run:
+    """(unpromoted atom count or None, saturation dict or None).
+
+    The ledger class creates the run directory, so an unknown run stops here: a report writes nothing.
+    """
+    if not run or not (root / "_evidence" / run).is_dir():
         return None, None
     try:
         atoms = AtomicResearchLedger(run, base_dir=root / "_evidence").load_atoms()

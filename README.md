@@ -226,7 +226,7 @@ A root with an `ontology.yaml` is in ontology mode (`UKMC.v2`); without one the 
 ```bash
 kb pack init --root <pack-root> --topic "my topic" --run my-run --require some-claim-id   # new or empty root only
 kb pack status --root <pack-root>        # one screen of counts (add --json)
-kb pack check --root <pack-root> [--recheck]   # exits 0 only when verify --claims passes; prints the gate decision. --recheck fetches first
+kb pack check --root <pack-root> [--recheck]   # exits 0 only when verify --claims passes, the index is fresh, the gate gives a decision (DEEPEN is one) and the review is not stale. --recheck fetches first
 kb query --root <pack-root> --object-type concept --status active --fields id,links_in_count   # read-only; refuses a stale index
 kb action promote-claim --root <pack-root> --param atom=hb-1 --param kind=official
 kb action promote-claim --root <pack-root> --param atom=hb-3 --param into=<claim-id> --param kind=academic
