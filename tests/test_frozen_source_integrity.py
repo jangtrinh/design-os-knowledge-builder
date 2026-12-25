@@ -132,8 +132,11 @@ class TestPackCheckSeesBrokenFrozenSources(PackCase):
         self.assertEqual(code, 0, out + err)
 
     def test_structural_verify_and_actions_are_not_blocked(self):
+        add_atom(self.root, "a3", "third", "Third fact holds.", run="demo-1")
         self.source("ledger-only").unlink()
         self.assertEqual(verify_root(self.root)[2], [])
+        run_action(self.root, "promote-claim", {"atom": "a3", "kind": "official", "id": "claim-three"})
+        self.assertTrue((self.root / "claims/claim-three.md").is_file())
 
 
 if __name__ == "__main__":

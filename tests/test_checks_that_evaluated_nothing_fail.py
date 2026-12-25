@@ -59,6 +59,15 @@ class TestPackCheckNeedsAGate(PackCase):
         (self.root / "pack.json").unlink()
         self.assert_not_evaluated("no run")
 
+    def test_run_id_in_pack_json_that_names_no_run_fails_without_a_traceback(self):
+        for run in (123, True, ["demo-1"], "a\u0000b", ".", "demo-1/sources"):
+            with self.subTest(run=run):
+                (self.root / "pack.json").write_text(json.dumps({"topic": "Demo", "run": run}), encoding="utf-8")
+                self.assert_not_evaluated("not evaluated")
+                code, out, err = cli("pack", "status", "--root", self.root, "--json")
+                self.assertEqual(code, 0, out + err)
+                self.assertIsNone(json.loads(out)["unpromoted_atoms"])
+
     def test_unknown_run_fails_and_creates_nothing(self):
         before = sorted(p.relative_to(self.root.parent).as_posix() for p in self.root.parent.rglob("*"))
         for name in ("demo-2", "../escaped", "../../escaped"):
@@ -94,6 +103,13 @@ class TestVerifyNeedsADocument(unittest.TestCase):
                 self.assertIn("files: 0", out)
                 self.assertIn("no document to check", out)
                 self.assertIn("README.md", out)
+
+    def test_folder_named_like_the_ontology_file_does_not_make_a_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ontology.yaml").mkdir()
+            code, out, err = cli("verify", tmp)
+            self.assertEqual(code, 1, out + err)
+            self.assertIn("no document to check", out)
 
     def test_freshly_scaffolded_pack_stays_clean(self):
         with tempfile.TemporaryDirectory() as tmp:
