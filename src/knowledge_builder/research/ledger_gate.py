@@ -15,6 +15,7 @@ from knowledge_builder.research.capture_log import (
     is_attested,
     load_captures,
 )
+from knowledge_builder.research.frozen_sources import broken_sources
 from knowledge_builder.research.ledger import AtomicResearchLedger, require_relative_source_uri
 from knowledge_builder.research.stopping_gate import StoppingEvaluationInput, bool_or_absent
 
@@ -53,6 +54,7 @@ def ledger_evaluation_input(root, run_id, *, recheck=False):
         quotes=quotes,
     )
     execution = _has_execution_proof(root, run_id, atoms, rows, unattested)
+    broken = broken_sources(root, run_id, [(atom.id, atom.source_uri, atom.source_digest) for atom in atoms])
     block_reason = state.get("block_reason")
     result = StoppingEvaluationInput(
         required_claims_total=len(required),
@@ -78,8 +80,9 @@ def ledger_evaluation_input(root, run_id, *, recheck=False):
         review_stale=bool(review.get("stale", False)),
         version_na_confirmed=review["confirm_version_na"],
         execution_na_confirmed=review["confirm_execution_na"],
+        broken_sources=tuple(f"{rel} ({problem})" for rel, problem, _atoms in broken),
     )
-    result.gate_notes = _gate_notes(state, unattested)
+    result.gate_notes = _gate_notes(state, unattested, result.broken_sources)
     result.recheck_lines = recheck_lines(findings or [], execution_backed=execution) if recheck else []
     return result
 
@@ -91,8 +94,10 @@ def _captures(root, run_id):
         raise LedgerGateError(f"unreadable capture log: {exc}") from exc
 
 
-def _gate_notes(state, unattested):
+def _gate_notes(state, unattested, broken=()):
     notes = []
+    if broken:
+        notes.append(f"broken frozen sources: {len(broken)}: {', '.join(broken[:5])}")
     if unattested:
         names = sorted(unattested)
         notes.append(f"unattested sources: {len(names)}: {', '.join(names[:5])}")
