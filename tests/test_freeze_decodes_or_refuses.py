@@ -39,6 +39,9 @@ PAGES = {
     "utf8-called-japanese": ("text/html; charset=iso-2022-jp", page(VIET).encode("utf-8"), {}),
     "stray-nul": (UTF8, page("\x00" + VIET).encode("utf-8"), {}),
     "meta-talks-about-charset": (HTML, page(WESTERN, '<!-- <meta charset="koi8-r"> --><meta name="description" content="Moving from charset=shift_jis"><meta charset="windows-1252">').encode("cp1252"), {}),
+    "meta-quotes-an-arrow": (HTML, page(WESTERN, '<meta name="description" content="From charset=shift_jis -> utf-8"><meta charset="windows-1252">').encode("cp1252"), {}),
+    "meta-quotes-a-tag": (HTML, page(WESTERN, '<meta name="description" content="http-equiv=content-type; charset=shift_jis"><meta charset="windows-1252">').encode("cp1252"), {}),
+    "meta-in-a-long-comment": (HTML, page(WESTERN, '<!-- <meta charset="koi8-r">' + "x" * 5000 + " -->").encode("cp1252"), {}),
     "json": ("application/json", ('{"k": "' + VIET + '"}').encode("utf-8"), {}),
     "undeclared": (HTML, page(WESTERN).encode("cp1252"), {}),
     "pdf": ("application/pdf", b"%PDF-1.7\n" + bytes(range(256)) * 20, {}),
@@ -100,7 +103,8 @@ class TestFreezeDecodesOrRefuses(unittest.TestCase):
 
     def test_page_is_stored_in_the_words_it_was_written_in(self):
         for name, words in (
-            ("header", WESTERN), ("quoted-header", WESTERN), ("meta", WESTERN), ("meta-talks-about-charset", WESTERN), ("old-meta", JAPANESE),
+            ("header", WESTERN), ("quoted-header", WESTERN), ("meta", WESTERN), ("meta-talks-about-charset", WESTERN), ("meta-quotes-an-arrow", WESTERN),
+                            ("meta-quotes-a-tag", WESTERN), ("old-meta", JAPANESE),
             ("escape-codes", JAPANESE), ("utf16-bom", VIET), ("utf16-header", VIET), ("utf8-bom", VIET),
             ("utf8-called-latin", VIET), ("unknown-charset", VIET), ("utf8-called-utf16", VIET),
             ("utf8-called-japanese", VIET), ("stray-nul", VIET), ("json", VIET), ("odd-encoding-label", VIET), ("odd-length", VIET),
@@ -131,11 +135,13 @@ class TestFreezeDecodesOrRefuses(unittest.TestCase):
         self.assertEqual((self.root / "_evidence/r/captures.jsonl").exists(), False)
 
     def test_characters_that_stay_unreadable_are_counted(self):
-        code, out, err, text = self.freeze("undeclared")
-        self.assertEqual(code, 0, out + err)
-        lost = text.count("\ufffd")
-        self.assertGreater(lost, 0)
-        self.assertIn(f"{lost} unreadable characters", err)
+        for name in ("undeclared", "meta-in-a-long-comment"):
+            with self.subTest(page=name):
+                code, out, err, text = self.freeze(name)
+                self.assertEqual(code, 0, out + err)
+                lost = text.count("\ufffd")
+                self.assertGreater(lost, 0)
+                self.assertIn(f"{lost} unreadable characters", err)
 
 
 class TestSavedFileDecodesOrRefuses(unittest.TestCase):

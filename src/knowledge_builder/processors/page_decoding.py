@@ -7,6 +7,7 @@ byte order mark, then the Content-Type header, then the meta tag.
 
 import codecs
 import re
+from html.parser import HTMLParser
 
 _BOMS = (
     (codecs.BOM_UTF8, "utf-8-sig"),
@@ -25,10 +26,6 @@ _LOOKS_LIKE_UTF8 = {"utf-16": b"\x00", "utf-32": b"\x00", "iso2022": b"\x1b", "h
 _WIDE = ("utf-16", "utf-32")
 _TAG = re.compile(r"<(?:!doctype|html|head|body|div|p)\b", re.IGNORECASE)
 _CHARSET = re.compile(r"charset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)", re.IGNORECASE)
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_META = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
-_CONTENT = re.compile(r"\bcontent\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.IGNORECASE)
-_CONTENT_TYPE = re.compile(r"http-equiv\s*=\s*[\"']?\s*content-type\b", re.IGNORECASE)
 _COMPRESSED = {"br", "zstd", "deflate", "compress", "x-compress"}
 _HEAD_BYTES = 1024
 _META_BYTES = 4096
@@ -84,13 +81,30 @@ def _declared(blob, content_type):
     return None if codec and codec.startswith(_WIDE) else codec
 
 
-def _meta_labels(blob):
+class _MetaCharsets(HTMLParser):
     """Charsets named by a charset attribute or a content-type tag, not by a comment or a description."""
-    head = _COMMENT.sub("", blob[:_META_BYTES].decode("latin-1"))
-    for tag in _META.findall(head):
-        found = _CHARSET.search(tag if _CONTENT_TYPE.search(tag) else _CONTENT.sub("", tag))
-        if found:
-            yield found.group(1)
+
+    def __init__(self):
+        super().__init__()
+        self.labels = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "meta":
+            return
+        named = {name: value or "" for name, value in attrs}
+        self.labels.append(named.get("charset", "").strip())
+        if named.get("http-equiv", "").strip().lower() == "content-type":
+            found = _CHARSET.search(named.get("content", ""))
+            self.labels.append(found.group(1) if found else "")
+
+
+def _meta_labels(blob):
+    parser = _MetaCharsets()
+    try:
+        parser.feed(blob[:_META_BYTES].decode("latin-1"))
+    except AssertionError:
+        pass  # Some Python versions raise this on a malformed <![...] section; the tags before it still count
+    return parser.labels
 
 
 def _text_codec(label):
