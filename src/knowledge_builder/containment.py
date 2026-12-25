@@ -94,13 +94,17 @@ def _read_fd(fd):
 
 
 def read_text_nofollow(path):
+    return read_bytes_nofollow(path).decode("utf-8")
+
+
+def read_bytes_nofollow(path):
     reject_symlink(path)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError as exc:
         raise ContainmentError(f"refusing symlinked file: {path}: {exc}") from exc
     try:
-        return _read_fd(fd).decode("utf-8")
+        return _read_fd(fd)
     finally:
         os.close(fd)
 

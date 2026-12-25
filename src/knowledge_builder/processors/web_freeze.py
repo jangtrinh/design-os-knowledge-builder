@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 
-from knowledge_builder.containment import ContainmentError, read_text_nofollow
+from knowledge_builder.containment import ContainmentError, read_bytes_nofollow
 from knowledge_builder.processors.page_decoding import compression_left, decode_page
 
 
@@ -139,12 +139,15 @@ def fetch_html(url):
 
 def _require_whole(url, headers, size):
     """Refuse a body that is still compressed or shorter than the server announced."""
-    coding = compression_left(headers.get("Content-Encoding"))
+    coding = compression_left(",".join(headers.get_all("Content-Encoding") or ()))
     if coding:
-        raise FreezeError(f"{url} answered with {coding} compression, which this tool cannot undo ({_BOT_FALLBACK_HINT})")
-    announced = headers.get("Content-Length")
-    if "Transfer-Encoding" not in headers and announced and announced.strip().isdigit() and size < int(announced):
-        raise FreezeError(f"{url} was cut off after {size} of {announced.strip()} bytes; run the same command again")
+        raise FreezeError(
+            f"{url} answered with {coding} compression, which this tool cannot undo; "
+            "save the page from a browser and re-run with --from-file <saved.html>"
+        )
+    announced = (headers.get("Content-Length") or "").strip()
+    if "Transfer-Encoding" not in headers and re.fullmatch(r"[0-9]+", announced) and size < int(announced):
+        raise FreezeError(f"{url} was cut off after {size} of {announced} bytes; run the same command again")
 
 
 def read_local_html(from_file):
@@ -160,8 +163,10 @@ def read_local_html(from_file):
     if info.st_size > _MAX_BYTES:
         raise FreezeError(f"could not read --from-file {from_file}: exceeds {_MAX_BYTES} bytes")
     try:
-        return read_text_nofollow(path)
-    except (ContainmentError, OSError, UnicodeError) as exc:
+        return decode_page(read_bytes_nofollow(path), errors="strict")
+    except UnicodeError as exc:
+        raise FreezeError(f"could not read --from-file {from_file}: {exc}; save it as UTF-8 and run the same command again") from exc
+    except (OSError, ValueError) as exc:
         raise FreezeError(f"could not read --from-file {from_file}: {exc}") from exc
 
 
@@ -250,9 +255,6 @@ def freeze_web_source(url, root, run_id, stem, from_file=None):
                 os.close(descriptor)
     lost = body.count("\ufffd")
     if lost:
-        print(
-            f"[!] {lost} characters could not be decoded and are stored as U+FFFD: quote around them, or save the page "
-            "as UTF-8 and freeze it with --from-file and a new --stem",
-            file=sys.stderr,
-        )
+        advice = "" if from_file is not None else ", or save the page as UTF-8 and freeze it with --from-file and a new --stem"
+        print(f"[!] the stored text has {lost} unreadable characters (U+FFFD): quote around them{advice}", file=sys.stderr)
     return f"_evidence/{run_id}/sources/{name}", hashlib.sha256(payload).hexdigest(), len(body)
