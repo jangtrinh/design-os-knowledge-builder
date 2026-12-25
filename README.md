@@ -140,6 +140,8 @@ kb run init --root <knowledge-root> --id <run> --budget 400 --require <claim-id>
 # Freeze a web page as plain text into sources/ (identity encoding, gzip decoded, never overwrites).
 # This fetches that URL. Prints the sha256 and the path to cite.
 kb ingest --freeze <url> --root <knowledge-root> --run <run> --stem <kebab-case-stem>
+# Read as UTF-8, or in the charset the page declares. Undecodable characters are kept as U+FFFD and counted in a warning.
+# Refused: a PDF or other binary, a body left compressed (br, zstd, deflate), a body shorter than its Content-Length.
 # When a site returns HTTP 401/403/429, save the page and freeze the file. --from-file does not fetch.
 kb ingest --freeze <url> --from-file <saved.html> --root <knowledge-root> --run <run> --stem <kebab-case-stem>
 # Capture a local command (stdout and stderr, cap 10 MiB, timeout default 300s). Does not fetch. Never overwrites.

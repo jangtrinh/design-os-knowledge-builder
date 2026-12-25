@@ -1,0 +1,82 @@
+"""Bytes of a fetched page to the text a reader sees, or a refusal.
+
+Bytes that are valid UTF-8 are read as UTF-8 whatever the page declares, because
+old servers label UTF-8 pages iso-8859-1. Otherwise the declared charset decides:
+byte order mark, then the Content-Type header, then the meta tag.
+"""
+
+import codecs
+import re
+
+_BOMS = (
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+# What browsers use for these labels: the wider Windows or national set.
+_WIDER = {
+    "iso8859-1": "cp1252", "ascii": "cp1252", "shift_jis": "cp932",
+    "gb2312": "gb18030", "gbk": "gb18030", "euc_kr": "cp949",
+}
+# Their bytes can also pass as UTF-8, so for these the declaration wins.
+_LOOKS_LIKE_UTF8 = ("utf-16", "utf-32", "iso2022", "hz")
+_CHARSET = re.compile(r"charset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)", re.IGNORECASE)
+_META = re.compile(rb"<meta\b[^>]*?charset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)", re.IGNORECASE)
+_COMPRESSED = {"br", "zstd", "deflate", "compress", "x-compress"}
+_HEAD_BYTES = 1024
+_META_BYTES = 4096
+
+
+def compression_left(content_encoding):
+    """The first Content-Encoding token this tool cannot undo, or None. Unknown labels are ignored."""
+    tokens = [token.strip().lower() for token in (content_encoding or "").split(",")]
+    return next((token for token in tokens if token in _COMPRESSED), None)
+
+
+def decode_page(blob, content_type=""):
+    """Text of the page. ValueError names why the bytes are not a text page."""
+    if blob.lstrip()[:5] == b"%PDF-":
+        raise ValueError(
+            "it is a PDF, not a web page; save it, run `pdftotext -layout file.pdf page.txt`, "
+            "and re-run with --from-file page.txt"
+        )
+    text = _decode(blob, content_type or "")
+    if "\x00" in text[:_HEAD_BYTES]:
+        raise ValueError(f"it is not text (Content-Type: {content_type or 'missing'}); pick a page that holds the words")
+    return text
+
+
+def _decode(blob, content_type):
+    for mark, codec in _BOMS:
+        if blob.startswith(mark):
+            return blob.decode(codec, errors="replace")
+    declared = _declared(blob, content_type)
+    if declared and declared.startswith(_LOOKS_LIKE_UTF8):
+        return blob.decode(declared, errors="replace")
+    try:
+        return blob.decode("utf-8")
+    except UnicodeDecodeError:
+        return blob.decode(declared or "utf-8", errors="replace")
+
+
+def _declared(blob, content_type):
+    """Codec name from the header, else from the meta tag, else None. An unknown label is skipped."""
+    header = _CHARSET.search(content_type)
+    codec = _text_codec(header.group(1)) if header else None
+    if codec:
+        return codec
+    meta = _META.search(blob[:_META_BYTES])
+    codec = _text_codec(meta.group(1).decode("ascii")) if meta else None
+    # A tag readable as ASCII proves the page is not UTF-16 or UTF-32.
+    return None if codec and codec.startswith(("utf-16", "utf-32")) else codec
+
+
+def _text_codec(label):
+    try:
+        name = codecs.lookup(label).name
+        b"".decode(name)
+    except (LookupError, ValueError):
+        return None
+    return _WIDER.get(name, name)

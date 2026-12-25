@@ -8,10 +8,12 @@ some servers compress regardless. An existing file is never overwritten.
 import gzip
 import hashlib
 import html
+import http.client
 import io
 import os
 import re
 import stat
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +22,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from knowledge_builder.containment import ContainmentError, read_text_nofollow
+from knowledge_builder.processors.page_decoding import compression_left, decode_page
 
 
 MIN_CHARS = 200
@@ -104,6 +107,7 @@ def fetch_html(url):
     )
     try:
         with urllib.request.build_opener(_HttpOnlyRedirect).open(req, timeout=30) as resp:
+            headers = resp.headers
             blob = resp.read(_MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
         code = exc.code
@@ -111,10 +115,11 @@ def fetch_html(url):
         if code in _BOT_STATUS_CODES:
             raise FreezeError(f"could not fetch {url}: {exc} ({_BOT_FALLBACK_HINT})") from exc
         raise FreezeError(f"could not fetch {url}: {exc}") from exc
-    except OSError as exc:
+    except (OSError, http.client.HTTPException) as exc:
         raise FreezeError(f"could not fetch {url}: {exc}") from exc
     if len(blob) > _MAX_BYTES:
         raise FreezeError(f"response from {url} exceeds {_MAX_BYTES} bytes")
+    _require_whole(url, headers, len(blob))
     if blob[:2] == b"\x1f\x8b":
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(blob)) as gz:
@@ -123,7 +128,20 @@ def fetch_html(url):
             raise FreezeError(f"could not decompress {url}: {exc}") from exc
         if len(blob) > _MAX_BYTES:
             raise FreezeError(f"decompressed response from {url} exceeds {_MAX_BYTES} bytes")
-    return blob.decode("utf-8", errors="replace")
+    try:
+        return decode_page(blob, headers.get("Content-Type"))
+    except ValueError as exc:
+        raise FreezeError(f"could not freeze {url}: {exc}") from exc
+
+
+def _require_whole(url, headers, size):
+    """Refuse a body that is still compressed or shorter than the server announced."""
+    coding = compression_left(headers.get("Content-Encoding"))
+    if coding:
+        raise FreezeError(f"{url} answered with {coding} compression, which this tool cannot undo ({_BOT_FALLBACK_HINT})")
+    announced = headers.get("Content-Length")
+    if "Transfer-Encoding" not in headers and announced and announced.strip().isdigit() and size < int(announced):
+        raise FreezeError(f"{url} was cut off after {size} of {announced.strip()} bytes; run the same command again")
 
 
 def read_local_html(from_file):
@@ -227,4 +245,11 @@ def freeze_web_source(url, root, run_id, stem, from_file=None):
         for descriptor in [run_fd, sources_fd, *extra]:
             if descriptor is not None:
                 os.close(descriptor)
+    lost = body.count("\ufffd")
+    if lost:
+        print(
+            f"[!] {lost} characters could not be decoded and are stored as U+FFFD: quote around them, or save the page "
+            "as UTF-8 and freeze it with --from-file and a new --stem",
+            file=sys.stderr,
+        )
     return f"_evidence/{run_id}/sources/{name}", hashlib.sha256(payload).hexdigest(), len(body)
