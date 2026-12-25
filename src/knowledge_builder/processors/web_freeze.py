@@ -90,7 +90,10 @@ _MAX_BYTES = 10 * 1024 * 1024
 def _validate_url(url):
     if not isinstance(url, str) or any(ch in url for ch in ("\r", "\n", "\t", " ")):
         raise FreezeError(f"--freeze needs an http or https url without whitespace: {url!r}")
-    parsed = urllib.parse.urlsplit(url)
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise FreezeError(f"--freeze needs an http or https url: {url}: {exc}") from exc
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or not parsed.hostname:
         raise FreezeError(f"--freeze needs an http or https url: {url}")
     return url

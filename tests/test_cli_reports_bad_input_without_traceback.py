@@ -48,9 +48,16 @@ class TestBadInput(unittest.TestCase):
             (folder, "folder.png"),
             (f"http://127.0.0.1:{closed_port()}/a", "refused"),
             ("http://127.0.0.1:notaport/a", "notaport"),
+            ("http://[::1/a", "IPv6"),
         ):
             with self.subTest(target=str(target)):
                 self.assert_one_line(cli("ingest", target), needle)
+
+    def test_freeze(self):
+        self.assertEqual(cli("run", "init", "--root", self.tmp, "--id", "r", "--budget", "5").returncode, 0)
+        for url, needle in (("http://[::1/a", "IPv6"), ("http://127.0.0.1:notaport/a", "notaport"), (f"http://127.0.0.1:{closed_port()}/a", "refused")):
+            with self.subTest(url=url):
+                self.assert_one_line(cli("ingest", "--freeze", url, "--root", self.tmp, "--run", "r", "--stem", "a"), needle)
 
     def test_lint(self):
         latin = self.tmp / "latin.md"

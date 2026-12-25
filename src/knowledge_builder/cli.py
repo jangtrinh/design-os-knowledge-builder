@@ -83,7 +83,7 @@ def cmd_ingest(args):
         else:
             print(f"[-] Unsupported file format: {target}")
             sys.exit(1)
-    except (RuntimeError, OSError, HTTPException, ContainmentError) as exc:
+    except (RuntimeError, OSError, HTTPException, ValueError) as exc:
         print(f"[-] {exc}", file=sys.stderr)
         sys.exit(1)
 
