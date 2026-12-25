@@ -10,7 +10,7 @@ from knowledge_builder.pack import graph_counts
 from knowledge_builder.pack.init_pack import PackError, read_pack
 from knowledge_builder.pack.publisher_kinds import publisher_kind_conflicts
 from knowledge_builder.research.ledger import AtomicResearchLedger
-from knowledge_builder.research.ledger_gate import LedgerGateError, ledger_evaluation_input
+from knowledge_builder.research.ledger_gate import LedgerGateError, _run_dir, ledger_evaluation_input
 from knowledge_builder.research.saturation import backfill_count, cited_quotes, measure_rounds, uncited_novel_by_round
 from knowledge_builder.research.stopping_gate import evaluate_stopping_gate
 from knowledge_builder.verify import verify_root
@@ -42,12 +42,17 @@ def gate_report(root, run, *, recheck=False):
 
 
 def ledger_report(root, run, promoted):
-    """(unpromoted atom count or None, saturation dict or None)."""
+    """(unpromoted atom count or None, saturation dict or None).
+
+    The ledger class creates the run directory, so an unknown run stops here: a report writes nothing.
+    """
     if not run:
         return None, None
     try:
+        if not _run_dir(root, run).is_dir():
+            return None, None
         atoms = AtomicResearchLedger(run, base_dir=root / "_evidence").load_atoms()
-    except (ContainmentError, OSError, ValueError, TypeError):
+    except (LedgerGateError, ContainmentError, OSError, ValueError, TypeError):
         return None, None
     cited = cited_quotes(root)
     rows, trailing, last = measure_rounds(atoms, cited)

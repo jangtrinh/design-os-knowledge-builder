@@ -11,6 +11,7 @@ from knowledge_builder.ontology.object_checks import object_failures
 from knowledge_builder.ontology.objects import format_error, load_graph
 from knowledge_builder.ontology.schema import OntologyError, SCHEMA_FILE, load_ontology
 from knowledge_builder.ontology.source_checks import source_failures
+from knowledge_builder.research.frozen_sources import broken_source_lines
 
 LEGACY_WARNING = "[WARN] no ontology.yaml: legacy mode, UKMC.v1 checks only"
 
@@ -30,4 +31,6 @@ def ontology_failures(root, claims=False):
         failures.extend(check(ontology, graph))
     failures.extend(source_failures(ontology, graph, root))
     failures.extend(claim_failures(ontology, graph, root, claims))
+    if claims:
+        failures.extend(format_error(rel, message, "/source_digest") for rel, message in broken_source_lines(root))
     return failures

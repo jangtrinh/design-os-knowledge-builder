@@ -140,7 +140,8 @@ class AtomicResearchLedger:
 
         The lock file is evidence.jsonl.lock, next to the ledger. Writers
         block each other for the append and the fsync, then release it.
-        A symlinked evidence.jsonl or lock is refused.
+        A symlinked evidence.jsonl or lock is refused. So is an id the ledger
+        already holds: readers index atoms by id and saturation counts lines.
         """
         validate_atom(atom, self.run_id)
         self._revalidate_contained()
@@ -149,6 +150,8 @@ class AtomicResearchLedger:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX)
             self._revalidate_contained()
+            if self._holds(atom.id):
+                raise ValueError(f"atom '{atom.id}' is already recorded in run '{self.run_id}': skip it, or give new evidence its own id")
             fd = open_append_nofollow(self.evidence_path)
             try:
                 write_all(fd, (atom.to_jsonl() + "\n").encode("utf-8"))
@@ -158,6 +161,19 @@ class AtomicResearchLedger:
         finally:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)
+
+    def _holds(self, atom_id: str) -> bool:
+        """True when a line has this id. A line that is not JSON is left for load_atoms to refuse."""
+        if not self.evidence_path.exists():
+            return False
+        for line in read_text_nofollow(self.evidence_path).splitlines():
+            try:
+                row = json.loads(line) if line.strip() else None
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("id") == atom_id:
+                return True
+        return False
 
     def load_atoms(self) -> List[EvidenceAtom]:
         """Read atoms from disk. A symlink or an invalid atom fails closed."""

@@ -12,7 +12,7 @@ Freeze sources, promote evidence into claims that quote them, verify every quote
 ## Core Features & Architecture
 
 - **Primary Interface**: `python3 -m knowledge_builder.cli` (ingest, verify, index, query, action, pack, run, gate).
-- **Verification**: `verify --claims` checks every quote against its frozen source; `pack check` exits 0 only when it passes.
+- **Verification**: `verify --claims` checks every quote against its frozen source; `pack check` exits 0 only when it passes, the index is fresh, the gate gives a decision and the review is not stale.
 - **Agent skill**: `skills/es-knowledge-forge/` (router, rules, build/validate/look scripts).
 
 ## DESIGN:OS Ecosystem

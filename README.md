@@ -140,6 +140,9 @@ kb run init --root <knowledge-root> --id <run> --budget 400 --require <claim-id>
 # Freeze a web page as plain text into sources/ (identity encoding, gzip decoded, never overwrites).
 # This fetches that URL. Prints the sha256 and the path to cite.
 kb ingest --freeze <url> --root <knowledge-root> --run <run> --stem <kebab-case-stem>
+# Read as UTF-8, or in the charset the page declares. Undecodable characters are kept as U+FFFD and counted in a warning;
+# --from-file refuses them instead.
+# Refused: a PDF or other binary, a body left compressed (br, zstd, deflate), a body shorter than its Content-Length.
 # When a site returns HTTP 401/403/429, save the page and freeze the file. --from-file does not fetch.
 kb ingest --freeze <url> --from-file <saved.html> --root <knowledge-root> --run <run> --stem <kebab-case-stem>
 # Capture a local command (stdout and stderr, cap 10 MiB, timeout default 300s). Does not fetch. Never overwrites.
@@ -156,7 +159,7 @@ kb run exec --root <knowledge-root> --id <run> --stem <kebab-case-stem> [--timeo
 # When any cited file lacks that line it prints: unattested sources: N: path1, path2
 # verify --claims fails an unattested ontology capture and names the path. There is no backfill.
 
-# Append one atom from stdin. metadata.round is an integer >= 1; metadata.novel is a boolean.
+# Append one atom from stdin. An id the run already has is refused. metadata.round is an integer >= 1; metadata.novel is a boolean.
 kb run record --root <knowledge-root> --id <run> < atom.json
 
 # Per-round novelty: an atom is novel when its quote, after newline normalisation, did not
@@ -215,7 +218,7 @@ kb gate --root <knowledge-root> --run-id <run> [--recheck]
 ```
 `version_applicability: not_applicable` and `execution_applicability: not_applicable` pass their respective gate checks only with a non-empty reason and a current review whose `confirm_version_na` or `confirm_execution_na` is true. Without the reason the gate says the reason is missing. With a reason the review did not confirm, it says the review did not confirm it.
 
-A source file counts for verified claims, independent sources, execution proof and counterevidence only when `captures.jsonl` matches its path and sha256. A fetched capture counts toward independent sources when it is attested. A from-file capture counts only when the current review found its quotes. An executed capture never counts. A quote that is too short, or that appears only in the capture header, does not verify. Execution proof counts only for an atom whose capture origin is `executed`, whose exit code is 0, and whose `metadata.command` equals the logged command; `metadata.command` on any other atom is ignored. A `FAILURE_MODE` atom counts only when it is attested and its quote verifies. A contradiction is resolved for the gate by a `resolutions` entry with that atom id and a non-empty reason, or by `resolve-contradiction` / deprecating one side.
+A source file counts for verified claims, independent sources, execution proof and counterevidence only when `captures.jsonl` matches its path and sha256. A source file that a ledger atom cites and that is missing or changed blocks `STOP_SUFFICIENT`, and in an ontology root fails `verify --claims`, even when no required claim uses that atom. A fetched capture counts toward independent sources when it is attested. A from-file capture counts only when the current review found its quotes. An executed capture never counts. A quote that is too short, or that appears only in the capture header, does not verify. Execution proof counts only for an atom whose capture origin is `executed`, whose exit code is 0, and whose `metadata.command` equals the logged command; `metadata.command` on any other atom is ignored. A `FAILURE_MODE` atom counts only when it is attested and its quote verifies. A contradiction is resolved for the gate by a `resolutions` entry with that atom id and a non-empty reason, or by `resolve-contradiction` / deprecating one side.
 
 The gate treats `review.json` as a review only when it names the reviewer, a pass or fail verdict, a note, the time, the three hashes (ledger, capture log, claim files), both confirm flags, and a sources list. `independent_review_passed` is true only when the verdict is pass, the reviewer differs from the researcher, those hashes still match the files, and every required claim's verifying atom was found on re-fetch (or its capture origin is `executed`). A hand-written file without those fields is no review. When the bound file is stale the reason names the file that changed. When a quote is missing it names the atom and the quote. Offline, that re-fetch is the sources list stored in `review.json`. `gate --recheck` and `pack check --recheck` replace that list with a fetch done at certify time. The hashes, verdict, reviewer and confirm flags are still required.
 
@@ -226,7 +229,7 @@ A root with an `ontology.yaml` is in ontology mode (`UKMC.v2`); without one the 
 ```bash
 kb pack init --root <pack-root> --topic "my topic" --run my-run --require some-claim-id   # new or empty root only
 kb pack status --root <pack-root>        # one screen of counts (add --json)
-kb pack check --root <pack-root> [--recheck]   # exits 0 only when verify --claims passes; prints the gate decision. --recheck fetches first
+kb pack check --root <pack-root> [--recheck]   # exits 0 only when verify --claims passes, the index is fresh, the gate gives a decision (DEEPEN is one) and the review is not stale. --recheck fetches first
 kb query --root <pack-root> --object-type concept --status active --fields id,links_in_count   # read-only; refuses a stale index
 kb action promote-claim --root <pack-root> --param atom=hb-1 --param kind=official
 kb action promote-claim --root <pack-root> --param atom=hb-3 --param into=<claim-id> --param kind=academic

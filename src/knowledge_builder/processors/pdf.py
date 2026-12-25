@@ -5,6 +5,8 @@ import hashlib
 import subprocess
 from typing import Dict, Any
 
+from knowledge_builder.processors.extractor_errors import extractor_error
+
 
 def _caller_uri(path) -> str:
     if isinstance(path, str):
@@ -13,7 +15,7 @@ def _caller_uri(path) -> str:
 
 
 def process_pdf(pdf_path: Path) -> Dict[str, Any]:
-    """Extract text with pdftotext. A missing binary raises RuntimeError."""
+    """Extract text with pdftotext. A missing binary or an unreadable file raises RuntimeError."""
     source = Path(pdf_path)
     if not source.exists():
         raise FileNotFoundError(f"PDF not found: {pdf_path}")
@@ -28,7 +30,7 @@ def process_pdf(pdf_path: Path) -> Dict[str, Any]:
             check=True,
         )
     except Exception as exc:
-        raise RuntimeError("pdftotext") from exc
+        raise extractor_error("pdftotext", "poppler", source, exc) from exc
 
     raw_text = res.stdout
 

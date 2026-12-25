@@ -7,6 +7,7 @@ import tempfile
 from typing import Dict, Any
 
 from knowledge_builder.containment import atomic_write, reject_symlink
+from knowledge_builder.processors.extractor_errors import extractor_error
 
 
 def _caller_uri(path) -> str:
@@ -15,11 +16,11 @@ def _caller_uri(path) -> str:
     return str(path)
 
 
-def _ffmpeg(args):
+def _ffmpeg(source, args):
     try:
         return subprocess.run(args, capture_output=True, check=True)
     except Exception as exc:
-        raise RuntimeError("ffmpeg") from exc
+        raise extractor_error("ffmpeg", "ffmpeg", source, exc) from exc
 
 
 def _as_bytes(payload):
@@ -58,22 +59,24 @@ def process_video(video_path: Path, output_dir: Path = None) -> Dict[str, Any]:
     frames_dir = _real_dir(output_dir / "frames")
 
     audio = _ffmpeg(
+        source,
         [
             "ffmpeg", "-y", "-i", str(source),
             "-vn", "-acodec", "libmp3lame", "-q:a", "4",
             "-f", "mp3", "pipe:1",
-        ]
+        ],
     )
     atomic_write(output_dir, "audio.mp3", _as_bytes(audio.stdout))
 
     with tempfile.TemporaryDirectory() as scratch:
         scratch_dir = Path(scratch)
         _ffmpeg(
+            source,
             [
                 "ffmpeg", "-y", "-i", str(source),
                 "-vf", "select=gt(scene\\,0.3)", "-vsync", "vfr",
                 str(scratch_dir / "frame_%04d.png"),
-            ]
+            ],
         )
         for frame in sorted(scratch_dir.glob("*.png")):
             atomic_write(frames_dir, frame.name, frame.read_bytes())

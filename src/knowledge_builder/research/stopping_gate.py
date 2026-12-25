@@ -5,7 +5,7 @@ hard gates, and semantic saturation tracking.
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 import hashlib
 import json
 
@@ -52,6 +52,8 @@ class StoppingEvaluationInput:
     review_stale: bool = False
     version_na_confirmed: bool = False
     execution_na_confirmed: bool = False
+    # Files the ledger cites that are missing or no longer match their sha256.
+    broken_sources: Tuple[str, ...] = ()
 
 
 @dataclass
@@ -129,7 +131,8 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
     
     Formula:
     Gt = RequiredCoverage ∧ EvidenceAdequacy ∧ RequiredExecution ∧ 
-         CounterevidenceCoverage ∧ VersionValidity ∧ NoBlockingContradiction
+         CounterevidenceCoverage ∧ VersionValidity ∧ NoBlockingContradiction ∧
+         FrozenSourcesIntact
          
     STOP_sufficient = Gt ∧ St ∧ DecisionStable ∧ NoMaterialProbeRemaining ∧ ValidIndependentReview
     """
@@ -167,6 +170,7 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
     sources_ok = inp.independent_sources_count >= minimum_sources
     counterevidence_ok = inp.has_counterevidence_searched
     no_contradiction_ok = inp.unresolved_contradictions_count == 0
+    frozen_ok = not inp.broken_sources
 
     hard_gates_passed = (
         coverage_ok and
@@ -174,7 +178,8 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
         execution_ok and
         counterevidence_ok and
         version_ok and
-        no_contradiction_ok
+        no_contradiction_ok and
+        frozen_ok
     )
 
     # 3. Saturation Evaluation (measured rounds >= 3 and measured delta <= 2%)
@@ -268,6 +273,8 @@ def evaluate_stopping_gate(inp: StoppingEvaluationInput) -> StoppingDecision:
             reasons.append("Target library/framework version mismatch")
     if not no_contradiction_ok:
         reasons.append(f"Unresolved contradictions ({inp.unresolved_contradictions_count})")
+    if not frozen_ok:
+        reasons.append(f"Cited frozen sources are missing or changed ({len(inp.broken_sources)})")
     if not saturation_passed:
         rounds_text = (
             "missing" if inp.consecutive_low_delta_rounds is None else inp.consecutive_low_delta_rounds
