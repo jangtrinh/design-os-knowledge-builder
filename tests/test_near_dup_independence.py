@@ -292,6 +292,62 @@ class TestNearDuplicateIndependence(PackCase):
         report = build_status(self.root)
         self.assertEqual(report["near_duplicate_captures"], [])
 
+    def test_exact_min_hitting_set_beats_greedy_counterexample(self):
+        from knowledge_builder.ontology.claim_publishers import _min_hitting_set_size
+
+        raw_sets = [
+            {"P0", "P1"},
+            {"P0", "P2"},
+            {"P0", "P3"},
+            {"P1", "P4"},
+            {"P2", "P5"},
+            {"P3", "P6"},
+        ]
+        # Greedy picks P0 first (hits 3) then P1, P2, P3 (4 total); exact optimum is {P1, P2, P3} (3).
+        self.assertEqual(_min_hitting_set_size(raw_sets), 3)
+
+        first = True
+        for idx, pair in enumerate((("P0", "P1"), ("P0", "P2"), ("P0", "P3"), ("P1", "P4"), ("P2", "P5"), ("P3", "P6"))):
+            body = _words(f"orcluster{idx}w", 55)
+            quote = " ".join(body.split()[:8])
+            atom_a = f"or{idx}a"
+            atom_b = f"or{idx}b"
+            self._add_atom_raw(atom_a, f"or{idx}sa", body, quote, f"https://or{idx}a.example/page")
+            self._add_atom_raw(atom_b, f"or{idx}sb", f"{body} {_words(f'orpad{idx}', 10)}", quote, f"https://or{idx}b.example/page")
+            if first:
+                self._promote(atom_a, "claim-or1", pair[0])
+                first = False
+            else:
+                self._promote(atom_a, "claim-or1", pair[0], into="claim-or1")
+            self._promote(atom_b, "claim-or1", pair[1], into="claim-or1")
+
+        atom_ids = {f"or{idx}{side}" for idx in range(6) for side in ("a", "b")}
+        self.assertEqual(publisher_count(self.root, "d1", atom_ids), 3)
+
+    def test_domination_presolve_and_publisher_renaming_invariance(self):
+        from knowledge_builder.ontology.claim_publishers import _domination_presolve, _min_hitting_set_size
+
+        groups = [{"a", "b"}, {"a", "b", "c"}, {"a", "b", "d"}, {"c", "e"}]
+        self.assertEqual(_domination_presolve(groups), [frozenset({"a", "b"}), frozenset({"c", "e"})])
+        self.assertEqual(_min_hitting_set_size(groups), 2)
+
+        raw_sets = [
+            {"P0", "P1"},
+            {"P0", "P2"},
+            {"P0", "P3"},
+            {"P1", "P4"},
+            {"P2", "P5"},
+            {"P3", "P6"},
+        ]
+        renamings = [
+            {f"P{i}": f"Z{6 - i}" for i in range(7)},
+            {"P0": "omega", "P1": "delta", "P2": "alpha", "P3": "zeta", "P4": "beta", "P5": "gamma", "P6": "epsilon"},
+            {f"P{i}": f"pub-{(i * 3) % 7}" for i in range(7)},
+        ]
+        for mapping in renamings:
+            renamed = [{mapping[p] for p in group} for group in raw_sets]
+            self.assertEqual(_min_hitting_set_size(renamed), 3, mapping)
+
 
 class TestNegativeMutationFixtures(unittest.TestCase):
     """G10: flipping a number or inserting negation must still fail quote_failure."""
