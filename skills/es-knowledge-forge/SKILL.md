@@ -60,7 +60,7 @@ python3 skills/es-knowledge-forge/build.py --spec skills/es-knowledge-forge/exam
 ## 3. Check
 
 ```sh
-K pack check --root P [--recheck]        # --recheck certifies: fetches the pages now; a forged review.json does not suffice
+K pack check --root P [--recheck]        # --recheck verifies live quotes on public URLs (see SECURITY.md)
 K gate --root P --run-id R [--recheck]   # same fetch, one run
 python3 skills/es-knowledge-forge/validate.py --root P
 python3 skills/es-knowledge-forge/look.py --root P --sheet /absolute/look-sheet.png
@@ -68,7 +68,7 @@ python3 skills/es-knowledge-forge/look.py --root P --sheet /absolute/look-sheet.
 [validate.py](validate.py): offline, deterministic; one `<check>: <what to fix>` line per failure; exit 0 ok, 1 reject,
 2 could not run. Checks: contract, verify, index, uncited-claims, documents-without-claims, hosting-publisher,
 publisher-kind, contradictions, review. It rejects facts, never taste. On `ok` it prints the gate line.
-Certify with `pack check --recheck` or `gate --recheck`. Offline, the gate trusts `review.json`; `--recheck` fetches the pages, so a forged review no longer suffices. Execution captures stay trusted from the log and are not re-run.
+Certify with `pack check --recheck` or `gate --recheck`: it checks live quotes on public URLs, while local `review.json` provenance is unauthenticated (see `SECURITY.md`) and execution captures are not re-run.
 The council report lists gaps (no FAILURE_MODE or BENCHMARK atom, a `verified_by_code` atom without `metadata.command`) and grants nothing.
 [look.py](look.py) (sheet markup in [look_sheet.py](look_sheet.py), shared helpers in [forge_common.py](forge_common.py))
 renders one sheet with headless Chrome/Chromium and measures L1-L4; read [look.md](look.md) and judge L5-L8 on the PNG.

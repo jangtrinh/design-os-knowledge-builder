@@ -108,3 +108,47 @@ def run_review(root, run="run-1", reviewer="reviewer-b", verdict="pass", note=""
     if code != 0:
         raise AssertionError(f"run review failed ({code}): {out.getvalue()}{err.getvalue()}")
     return code, out.getvalue(), err.getvalue()
+
+
+SAT_QUOTES = (
+    "Baseline observation one holds steadily across the measured sample.",
+    "Baseline observation two holds steadily across the measured sample.",
+    "Baseline observation three holds steadily across the measured sample.",
+    "Baseline observation four holds steadily across the measured sample.",
+    "Baseline observation five holds steadily across the measured sample.",
+)
+
+
+def append_saturation_rounds(root, run_id="run-1", *, source_name="sat.txt", start_round=1):
+    """Append 4 rounds (1 baseline + 3 zero-novelty rounds) of 5 distinct valid quotes."""
+    import hashlib
+
+    root = Path(root)
+    run = root / "_evidence" / run_id
+    sources = run / "sources"
+    sources.mkdir(parents=True, exist_ok=True)
+    rel = f"_evidence/{run_id}/sources/{source_name}"
+    path = root / rel
+    text = "Command: true\nExit: 0\n\n" + "\n".join(SAT_QUOTES) + "\n"
+    path.write_text(text, encoding="utf-8")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    append_capture(root, rel, digest, origin="executed", command=["true"], exit_code=0, run=run_id)
+    lines = []
+    for offset in (0, 1, 2, 3):
+        rnd = start_round + offset
+        for idx, quote in enumerate(SAT_QUOTES, start=1):
+            lines.append(json.dumps({
+                "id": f"sat-r{rnd}-{idx}",
+                "run_id": run_id,
+                "claim_type": "FACT",
+                "statement": f"saturation observation {rnd}-{idx}",
+                "source_uri": rel,
+                "source_digest": digest,
+                "captured_at": FETCHED,
+                "confidence": "HIGH",
+                "verified_by_code": False,
+                "metadata": {"round": rnd, "claim": f"sat-{idx}"},
+                "quote": quote,
+            }) + "\n")
+    with (run / "evidence.jsonl").open("a", encoding="utf-8") as handle:
+        handle.writelines(lines)

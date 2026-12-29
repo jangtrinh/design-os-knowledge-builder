@@ -6,8 +6,9 @@ import math
 import os
 from pathlib import Path
 
-from knowledge_builder.containment import ContainmentError, file_identity, require_inside
-from knowledge_builder.quote_rules import quote_failure
+from knowledge_builder.containment import ContainmentError, require_inside
+from knowledge_builder.quote_check import normalise_newlines
+from knowledge_builder.quote_rules import capture_body, quote_failure
 from knowledge_builder.research.capture_log import (
     CaptureLogError,
     capture_origin,
@@ -17,6 +18,7 @@ from knowledge_builder.research.capture_log import (
 )
 from knowledge_builder.research.frozen_sources import broken_sources
 from knowledge_builder.research.ledger import AtomicResearchLedger, require_relative_source_uri
+from knowledge_builder.research.saturation import measure_rounds, validate_round_metadata
 from knowledge_builder.research.stopping_gate import StoppingEvaluationInput, bool_or_absent
 
 
@@ -37,12 +39,21 @@ def ledger_evaluation_input(root, run_id, *, recheck=False):
     if not isinstance(state, dict):
         raise LedgerGateError("state.json must be an object")
 
+    for atom in atoms:
+        try:
+            validate_round_metadata(atom.metadata)
+        except ValueError as exc:
+            raise LedgerGateError(f"invalid atom metadata for {atom.id}: {exc}") from exc
+    # Reject corrupt/non-finite last_weighted_delta values even though saturation is recomputed from atoms.
+    _delta(state)
+
     rows = _captures(root, run_id)
     unattested = set()
     required, verified = _claim_coverage(root, run_id, state, atoms, rows, unattested)
     from knowledge_builder.research.live_sources import live_source_findings, recheck_lines
     from knowledge_builder.research.review_check import assess, must_find_atoms
 
+    from_file_paths = _from_file_paths(atoms, rows)
     findings = live_source_findings(root, run_id, rows, atoms) if recheck else None
     quotes = {atom.id: getattr(atom, "quote", None) for atom in atoms}
     review = assess(
@@ -52,26 +63,32 @@ def ledger_evaluation_input(root, run_id, *, recheck=False):
         must_find_atoms(root, run_id, state, atoms, rows, unattested),
         sources=findings,
         quotes=quotes,
+        from_file_paths=from_file_paths,
     )
+    _sat_rows, low_rounds, last_delta = measure_rounds(atoms)
     execution = _has_execution_proof(root, run_id, atoms, rows, unattested)
     broken = broken_sources(root, run_id, [(atom.id, atom.source_uri, atom.source_digest) for atom in atoms])
+    min_sources = _minimum_sources(state)
+    indep_count, verified_indep_ids = _independent_sources_with_ids(
+        root, run_id, atoms, rows, unattested, review["found_paths"]
+    )
     block_reason = state.get("block_reason")
     result = StoppingEvaluationInput(
         required_claims_total=len(required),
         required_claims_verified=verified,
-        independent_sources_count=_independent_sources(root, run_id, atoms, rows, unattested, review["found_paths"]),
+        independent_sources_count=indep_count,
         has_execution_proof=execution,
         has_counterevidence_searched=_has_failure_mode(root, run_id, atoms, rows, unattested),
         unresolved_contradictions_count=_unresolved_contradictions(state, atoms, _claim_resolved(root, run_id)),
         is_target_version_matched=_version_matched(state),
-        consecutive_low_delta_rounds=_nonneg_int(state.get("consecutive_low_delta_rounds"), 0),
-        last_weighted_delta=_delta(state),
+        consecutive_low_delta_rounds=low_rounds,
+        last_weighted_delta=last_delta,
         remaining_budget_calls=_nonneg_int(state.get("remaining_budget_calls"), 0),
         has_viable_probe_remaining=_probe_remaining(state),
         is_blocked=state.get("is_blocked") is True,
         block_reason=block_reason if isinstance(block_reason, str) else None,
         independent_review_passed=review["passed"],
-        minimum_independent_sources=_minimum_sources(state),
+        minimum_independent_sources=min_sources,
         version_not_applicable=state.get("version_applicability") == "not_applicable",
         version_reason=_version_reason(state),
         execution_not_applicable=state.get("execution_applicability") == "not_applicable",
@@ -82,7 +99,13 @@ def ledger_evaluation_input(root, run_id, *, recheck=False):
         execution_na_confirmed=review["confirm_execution_na"],
         broken_sources=tuple(f"{rel} ({problem})" for rel, problem, _atoms in broken),
     )
-    result.gate_notes = _gate_notes(state, unattested, result.broken_sources)
+    result.gate_notes = _gate_notes(
+        state,
+        unattested,
+        result.broken_sources,
+        review_recognized=bool(review.get("recognized", False)),
+        per_claim_note=_per_claim_note(root, run_id, required, verified_indep_ids, min_sources),
+    )
     result.recheck_lines = recheck_lines(findings or [], execution_backed=execution) if recheck else []
     return result
 
@@ -94,7 +117,7 @@ def _captures(root, run_id):
         raise LedgerGateError(f"unreadable capture log: {exc}") from exc
 
 
-def _gate_notes(state, unattested, broken=()):
+def _gate_notes(state, unattested, broken=(), *, review_recognized=False, per_claim_note=None):
     notes = []
     if broken:
         notes.append(f"broken frozen sources: {len(broken)}: {', '.join(broken[:5])}")
@@ -104,7 +127,50 @@ def _gate_notes(state, unattested, broken=()):
     legacy = _legacy_resolved_count(state)
     if legacy:
         notes.append(f"ignored legacy resolved entries: {legacy}")
+    if per_claim_note:
+        notes.append(per_claim_note)
+    if review_recognized:
+        notes.append("review provenance: unauthenticated")
     return notes
+
+
+def _from_file_paths(atoms, rows):
+    found = set()
+    for atom in atoms:
+        rel = _repo_relative(atom.source_uri)
+        if rel is not None and capture_origin(rows, rel, atom.source_digest) == "from-file":
+            found.add(rel)
+    return frozenset(found)
+
+
+def _capture_url(rows, rel, digest):
+    url = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        logged_sha = row.get("sha256")
+        if not isinstance(logged_sha, str) or logged_sha.lower() != str(digest).lower():
+            continue
+        from knowledge_builder.research.capture_log import canonical_path
+
+        if canonical_path(row.get("path", "")) != rel:
+            continue
+        val = row.get("url")
+        if isinstance(val, str) and val.strip():
+            url = val.strip()
+    return url
+
+
+def _per_claim_note(root, run_id, required, verified_atom_ids, min_sources):
+    from knowledge_builder.ontology.claim_publishers import per_claim_publisher_counts
+
+    counts = per_claim_publisher_counts(root, run_id, verified_atom_ids)
+    if counts is None or not required:
+        return None
+    short = [f"{cid} ({counts.get(cid, 0)})" for cid in required if counts.get(cid, 0) < min_sources]
+    if not short:
+        return None
+    return f"note: per-claim independence below minimum ({min_sources}): {', '.join(short[:5])}"
 
 
 def _legacy_resolved_count(state):
@@ -225,10 +291,15 @@ def _counts_independent(atom, rows, found_paths):
 
 
 def _independent_sources(root, run_id, atoms, rows, unattested, found_paths=frozenset()):
-    """Distinct inodes of attested sources that count toward independence.
+    count, _verified = _independent_sources_with_ids(root, run_id, atoms, rows, unattested, found_paths)
+    return count
 
-    In a pack (ontology.yaml with a frozen-source type) it is the distinct publishers of the Source objects the
-    attested atoms map to, so two pages of one publisher count once.
+
+def _independent_sources_with_ids(root, run_id, atoms, rows, unattested, found_paths=frozenset()):
+    """Distinct (body_sha256, host) identities of attested sources that count toward independence.
+
+    In a pack (ontology.yaml with a frozen-source type) it is the distinct normalized
+    publishers (deduplicated by body_sha256) of the Source objects the attested atoms map to.
     """
     found, verified = set(), []
     for atom in atoms:
@@ -236,26 +307,39 @@ def _independent_sources(root, run_id, atoms, rows, unattested, found_paths=froz
         if real is None or not _counts_independent(atom, rows, found_paths):
             continue
         verified.append(atom.id)
+        rel = _repo_relative(atom.source_uri)
         try:
-            found.add(file_identity(real))
-        except OSError:
+            body_hash = hashlib.sha256(capture_body(real.read_text(encoding="utf-8")).encode("utf-8")).hexdigest()
+        except (OSError, UnicodeError):
             continue
+        from knowledge_builder.ontology.claim_state import host_of
+
+        url = _capture_url(rows, rel, atom.source_digest) if rel else None
+        host = host_of(url) if url else ""
+        key = (body_hash, host) if host else (body_hash, rel or atom.id)
+        found.add(key)
     from knowledge_builder.ontology.claim_publishers import publisher_count
 
     publishers = publisher_count(root, run_id, verified)
-    return len(found) if publishers is None else publishers
+    return (len(found) if publishers is None else publishers), verified
 
 
 def _has_execution_proof(root, run_id, atoms, rows, unattested):
-    """True only for an executed capture that exited 0 and whose logged argv matches metadata.command."""
+    """True only for an executed capture (exit 0, matching argv) with a valid non-command quote in body."""
     for atom in atoms:
         real = _attested_source(root, run_id, atom, rows, unattested)
         if real is None:
             continue
         logged = execution_command(rows, _repo_relative(atom.source_uri), atom.source_digest)
         command = _meta(atom).get("command")
-        if isinstance(command, str) and logged is not None and command == logged:
-            return True
+        quote = getattr(atom, "quote", None)
+        if not (isinstance(command, str) and logged is not None and command == logged):
+            continue
+        if not _quote_in_capture(real, quote):
+            continue
+        if normalise_newlines(quote).strip().casefold() in logged.casefold():
+            continue
+        return True
     return False
 
 

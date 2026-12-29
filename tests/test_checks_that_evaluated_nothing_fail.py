@@ -81,12 +81,23 @@ class TestPackCheckNeedsAGate(PackCase):
 
 class TestValidateNeedsAGate(BuiltExamples):
     def test_state_the_gate_cannot_use_is_not_ok(self):
+        import sys
+        from tests.skill_support import REPO
+
+        sys.path.insert(0, str(REPO / "src"))
+        from knowledge_builder.research.review_check import decision_state_digest
+
         root = self.mutate("tiny-document-pack")
         run = json.loads((root / "pack.json").read_text(encoding="utf-8"))["run"]
         path = root / "_evidence" / run / "state.json"
         state = json.loads(path.read_text(encoding="utf-8"))
         del state["minimum_independent_sources"]
         path.write_text(json.dumps(state), encoding="utf-8")
+        self.assertIn("state.json decision inputs changed after review", self.only_line(root, "review"))
+        review_path = root / "_evidence" / run / "review.json"
+        review = json.loads(review_path.read_text(encoding="utf-8"))
+        review["state_sha256"] = decision_state_digest(state)
+        review_path.write_text(json.dumps(review), encoding="utf-8")
         self.assertIn("minimum_independent_sources", self.only_line(root, "review"))
 
 

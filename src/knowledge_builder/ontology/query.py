@@ -20,6 +20,8 @@ def load_fresh_index(root):
         entries = json.loads((root / "index.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise QueryError(f"index.json is missing or unreadable ({exc}): run index") from exc
+    if not isinstance(entries, list) or any(not isinstance(item, dict) for item in entries):
+        raise QueryError("index.json must be a JSON array of objects: run index")
     stale = _stale_paths(root, entries)
     capture_stale = []
     if not stale:
@@ -54,7 +56,13 @@ def _stale_paths(root, entries):
     if any(entry.get("ontology_sha256") != fingerprint for entry in entries):
         return ["ontology.yaml"]
     on_disk = {path.relative_to(root).as_posix(): path for path in files}
-    indexed = {entry["path"]: entry["sha256"] for entry in entries}
+    indexed = {}
+    for entry in entries:
+        path_val = entry.get("path")
+        sha_val = entry.get("sha256")
+        if not isinstance(path_val, str) or not isinstance(sha_val, str):
+            raise QueryError("index.json entry is missing string path or sha256: run index")
+        indexed[path_val] = sha_val
     stale = set(on_disk) ^ set(indexed)
     for rel in set(on_disk) & set(indexed):
         try:
@@ -70,6 +78,7 @@ def _stale_paths(root, entries):
 def run_query(root, *, object_type=None, status=None, linked_to=None, link_type=None,
               implements=None, where=(), fields=None):
     entries = load_fresh_index(root)
+    all_keys = set().union(*(entry.keys() for entry in entries)) if entries else set()
     ontology = load_ontology(Path(root)) if (implements or object_type) else None
     if linked_to and linked_to not in {e["id"] for e in entries}:
         raise QueryError(f"unknown object '{linked_to}'")
@@ -94,7 +103,7 @@ def run_query(root, *, object_type=None, status=None, linked_to=None, link_type=
             raise QueryError(f"--where needs key=value, got {clause!r}")
         entries = [e for e in entries if _matches(e.get(key), value)]
     entries.sort(key=lambda e: e["id"])
-    return _project(entries, fields)
+    return _project(entries, fields, known=all_keys)
 
 
 def _linked(entry, ident, link_type):
@@ -109,11 +118,12 @@ def _matches(actual, wanted):
     return actual is not None and str(actual) == wanted
 
 
-def _project(entries, fields):
+def _project(entries, fields, known=None):
     if not fields:
         return entries
     names = [name.strip() for name in fields.split(",") if name.strip()]
-    known = set(entries[0]) if entries else set(names)
+    if known is None:
+        known = set().union(*(entry.keys() for entry in entries)) if entries else set(names)
     for name in names:
         if name not in known:
             raise QueryError(f"unknown field {name!r}; index has {sorted(known)}")

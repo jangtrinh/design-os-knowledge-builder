@@ -11,6 +11,7 @@ from knowledge_builder.ontology.source_checks import SOURCE_INTERFACE
 
 PARAMS = {"source", "publisher", "kind"}
 EDITED = ("kind", "publisher")
+_ZERO_WIDTH = str.maketrans("", "", "\u200b\u200c\u200d\ufeff")
 
 
 def plan_batch(root, ontology, graph, items, *, collect_errors=False):
@@ -58,6 +59,8 @@ def _set(ontology, graph, stage, params):
         allowed = (ontology.declared_properties(obj.object_type).get("kind") or {}).get("values")
         if not params["kind"] or (allowed and params["kind"] not in allowed):
             raise ActionError(f"parameter 'kind': {params['kind']!r} is not one of {'|'.join(allowed or ['a declared kind'])}")
+        if str(obj.data.get("url") or "").startswith("local:") and params["kind"].strip() != "first-party":
+            raise ActionError(f"parameter 'kind': source '{obj.id}' has a local: url and must stay 'first-party'")
     if "publisher" in params:
         _check_publisher(params["publisher"])
     for key in EDITED:
@@ -67,9 +70,13 @@ def _set(ontology, graph, stage, params):
 
 
 def _check_publisher(name):
-    if not name.strip():
+    cleaned = name.translate(_ZERO_WIDTH).strip().rstrip(".")
+    if not cleaned:
         raise ActionError("parameter 'publisher' must not be blank")
-    if is_hosting_host(host_of("//" + name.strip().lower())):
+    candidates = [host_of("//" + cleaned.lower())]
+    if "://" in cleaned:
+        candidates.append(host_of(cleaned))
+    if any(is_hosting_host(cand) for cand in candidates):
         raise ActionError(
             f"publisher '{name.strip()}' hosts or mirrors other publishers' work, so it cannot be the publisher: "
             "name who wrote the page"

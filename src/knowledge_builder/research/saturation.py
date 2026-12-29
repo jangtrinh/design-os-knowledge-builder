@@ -136,18 +136,25 @@ def measure_rounds(atoms, cited=None):
     for atom in atoms:
         if is_backfill(atom):
             continue
-        groups[_round_number(atom)].append(_cited_novel(atom, history[id(atom)], cited))
+        groups[_round_number(atom)].append((atom, _cited_novel(atom, history[id(atom)], cited)))
     rows = []
     before = 0
     trailing = 0
     last = None
     for index, rnd in enumerate(sorted(groups)):
-        flags = groups[rnd]
-        novel = sum(flags)
-        count = len(flags)
+        items = groups[rnd]
+        novel = sum(flag for _atom, flag in items)
+        count = len(items)
+        distinct_quotes = len({_quote_key(atom) for atom, _flag in items})
         delta = None if index == 0 else novel / before
+        round_novelty = None if index == 0 else novel / count
         if count >= MIN_COUNTED:
-            if delta is None or delta > THRESHOLD:
+            if (
+                delta is None
+                or distinct_quotes < MIN_COUNTED
+                or delta > THRESHOLD
+                or round_novelty > THRESHOLD
+            ):
                 trailing = 0
             else:
                 trailing += 1
@@ -214,6 +221,8 @@ def cmd_run_measure(args):
     ledger, state = load_run_state(args.root, args.id)
     try:
         atoms = ledger.load_atoms()
+        for atom in atoms:
+            validate_round_metadata(atom.metadata)
     except (ContainmentError, OSError, ValueError) as exc:
         _fail(f"unreadable ledger: {exc}")
     cited = cited_quotes(args.root) if args.material else None

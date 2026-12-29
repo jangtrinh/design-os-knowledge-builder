@@ -78,13 +78,20 @@ class _Handler(BaseHTTPRequestHandler):
 class TestFreezeDecodesOrRefuses(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from knowledge_builder.processors import net_guard
+
+        cls._orig_allow_private = net_guard._ALLOW_PRIVATE_HOSTS
+        net_guard._ALLOW_PRIVATE_HOSTS = True
         cls.server = HTTPServer(("127.0.0.1", 0), _Handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):
+        from knowledge_builder.processors import net_guard
+
         cls.server.shutdown()
         cls.server.server_close()
+        net_guard._ALLOW_PRIVATE_HOSTS = cls._orig_allow_private
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

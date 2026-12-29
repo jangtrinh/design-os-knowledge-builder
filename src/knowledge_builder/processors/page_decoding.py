@@ -22,8 +22,16 @@ _WIDER = {
     "gb2312": "gb18030", "gbk": "gb18030", "euc_kr": "cp949",
 }
 # Their bytes can also pass as UTF-8. The declaration wins only when the mark they always leave is there.
-_LOOKS_LIKE_UTF8 = {"utf-16": b"\x00", "utf-32": b"\x00", "iso2022": b"\x1b", "hz": b"~{"}
+_LOOKS_LIKE_UTF8 = {"utf-16": b"\x00", "utf-32": b"\x00", "iso2022": b"\x1b"}
 _WIDE = ("utf-16", "utf-32")
+_ALLOWED_CODECS = frozenset({
+    "ascii", "big5", "cp1250", "cp1251", "cp1252", "cp1253", "cp1254",
+    "cp1255", "cp1256", "cp1257", "cp1258", "cp874", "cp932", "cp949",
+    "euc_jp", "euc_kr", "gb18030", "gb2312", "gbk", "iso2022_jp",
+    "iso8859-1", "iso8859-15", "iso8859-2", "koi8-r", "koi8-u", "mac-roman",
+    "shift_jis", "utf-16", "utf-16-be", "utf-16-le", "utf-8", "utf-8-sig",
+})
+_ASCII_HTML_LEAD = re.compile(rb"\s*<(?:!doctype|html)\b", re.IGNORECASE)
 _TAG = re.compile(r"<(?:!doctype|html|head|body|div|p)\b", re.IGNORECASE)
 _CHARSET = re.compile(r"charset\s*=\s*[\"']?\s*([A-Za-z0-9._:-]+)", re.IGNORECASE)
 _COMPRESSED = {"br", "zstd", "deflate", "compress", "x-compress"}
@@ -42,7 +50,10 @@ def decode_page(blob, content_type="", errors="replace"):
 
     errors="strict" also refuses a page with bytes its charset does not have.
     """
-    if blob.lstrip()[:5] == b"%PDF-":
+    probe = blob
+    while probe.startswith(codecs.BOM_UTF8):
+        probe = probe[len(codecs.BOM_UTF8):]
+    if probe.lstrip()[:5] == b"%PDF-":
         raise ValueError(
             "it is a PDF, not a web page; save it, run `pdftotext -layout file.pdf page.txt`, "
             "and re-run with --from-file page.txt"
@@ -60,7 +71,13 @@ def _decode(blob, content_type, errors):
             return blob.decode(codec, errors=errors)
     declared = _declared(blob, content_type)
     for prefix, mark in _LOOKS_LIKE_UTF8.items():
-        if declared and declared.startswith(prefix) and mark in blob:
+        if not (declared and declared.startswith(prefix)):
+            continue
+        if prefix in _WIDE:
+            if blob[:_HEAD_BYTES].count(b"\x00") < 2 or _ASCII_HTML_LEAD.match(blob[:_HEAD_BYTES]):
+                continue
+            return blob.decode(declared, errors=errors)
+        if mark in blob:
             return blob.decode(declared, errors=errors)
     try:
         return blob.decode("utf-8")
@@ -110,7 +127,8 @@ def _meta_labels(blob):
 def _text_codec(label):
     try:
         name = codecs.lookup(label).name
-        b"a".decode(name, errors="replace")  # base64 and the like are codecs, but not text
     except (LookupError, ValueError):
+        return None
+    if name not in _ALLOWED_CODECS:
         return None
     return _WIDER.get(name, name)

@@ -75,6 +75,23 @@ class TestExamplesPass(BuiltExamples):
 
 
 class TestBrokenExamples(BuiltExamples):
+    def _rebind(self, root):
+        sys.path.insert(0, str(REPO / "src"))
+        from knowledge_builder.research.review_check import claims_digest, decision_state_digest, digest_file, sources_digest
+
+        run_dir = next((root / "_evidence").iterdir())
+        state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        review_path = run_dir / "review.json"
+        review = json.loads(review_path.read_text(encoding="utf-8"))
+        review.update({
+            "ledger_sha256": digest_file(run_dir / "evidence.jsonl"),
+            "captures_sha256": digest_file(run_dir / "captures.jsonl"),
+            "claims_sha256": claims_digest(root),
+            "sources_sha256": sources_digest(root),
+            "state_sha256": decision_state_digest(state),
+        })
+        review_path.write_text(json.dumps(review), encoding="utf-8")
+
     def test_verify(self):
         root = self.mutate(DOC)
         with (root / "alpha-and-beta.md").open("a", encoding="utf-8") as handle:
@@ -85,6 +102,7 @@ class TestBrokenExamples(BuiltExamples):
     def test_uncited_claims(self):
         root = self.mutate(DOC)
         cli("action", "promote-claim", "--root", root, "--param", "atom=a3", "--param", "id=beta-needs-items", "--param", "kind=official")
+        self._rebind(root)
         self.assertIn("beta-needs-items", self.only_line(root, "uncited-claims"))
 
     def test_documents_without_claims(self):
@@ -102,18 +120,21 @@ class TestBrokenExamples(BuiltExamples):
         root = self.mutate(DOC)
         edit(root / "sources" / "example-org-beta.md", r'^publisher: ".*"$', 'publisher: "github.com"')
         cli("index", "--root", root)
+        self._rebind(root)
         self.assertIn("github.com", self.only_line(root, "hosting-publisher"))
 
     def test_publisher_kind(self):
         root = self.mutate(DOC)
         edit(root / "sources" / "example-org-beta.md", r'^kind: "official"$', 'kind: "vendor"')
         cli("index", "--root", root)
+        self._rebind(root)
         self.assertIn("example.org", self.only_line(root, "publisher-kind"))
 
     def test_contradictions(self):
         root = self.mutate(ENT)
         edit(root / "claims" / "delta-rejects-unknown.md", r"^resolution: .*\n", "")
         cli("index", "--root", root)
+        self._rebind(root)
         self.assertIn("delta-rejects-unknown", self.only_line(root, "contradictions"))
 
     def test_review_missing(self):
@@ -133,6 +154,7 @@ class TestBrokenExamples(BuiltExamples):
         root = self.mutate(DOC)
         with (root / "sources" / "example-org-beta.md").open("a", encoding="utf-8") as handle:
             handle.write("\n")
+        self._rebind(root)
         self.assertIn("not fresh", self.only_line(root, "index"))
 
     def test_cannot_run_is_exit_2(self):

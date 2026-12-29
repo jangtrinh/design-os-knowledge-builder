@@ -46,7 +46,7 @@ class TestBadInput(unittest.TestCase):
             (self.tmp / "none.png", "none.png"),
             (self.tmp / "none.mp4", "none.mp4"),
             (folder, "folder.png"),
-            (f"http://127.0.0.1:{closed_port()}/a", "refused"),
+            (f"http://127.0.0.1:{closed_port()}/a", "non-public"),
             ("http://127.0.0.1:notaport/a", "notaport"),
             ("http://[::1/a", "IPv6"),
         ):
@@ -55,7 +55,7 @@ class TestBadInput(unittest.TestCase):
 
     def test_freeze(self):
         self.assertEqual(cli("run", "init", "--root", self.tmp, "--id", "r", "--budget", "5").returncode, 0)
-        for url, needle in (("http://[::1/a", "IPv6"), ("http://127.0.0.1:notaport/a", "notaport"), (f"http://127.0.0.1:{closed_port()}/a", "refused")):
+        for url, needle in (("http://[::1/a", "IPv6"), ("http://127.0.0.1:notaport/a", "notaport"), (f"http://127.0.0.1:{closed_port()}/a", "non-public")):
             with self.subTest(url=url):
                 self.assert_one_line(cli("ingest", "--freeze", url, "--root", self.tmp, "--run", "r", "--stem", "a"), needle)
 

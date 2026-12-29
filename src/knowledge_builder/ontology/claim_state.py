@@ -10,11 +10,29 @@ from knowledge_builder.ontology.source_checks import SOURCE_INTERFACE
 
 
 def normal_url(url):
-    return url.strip().rstrip("/")
+    raw = str(url or "").strip().rstrip("/")
+    parsed = urlparse(raw)
+    if not parsed.scheme or not parsed.hostname:
+        return raw
+    host = parsed.hostname.lower().rstrip(".")
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = f":{parsed.port}" if parsed.port is not None else ""
+    userinfo = ""
+    if parsed.username is not None:
+        userinfo = parsed.username + (f":{parsed.password}" if parsed.password is not None else "") + "@"
+    netloc = f"{userinfo}{host}{port}"
+    scheme = parsed.scheme.lower()
+    rebuilt = f"{scheme}://{netloc}{parsed.path}"
+    if parsed.query:
+        rebuilt += f"?{parsed.query}"
+    if parsed.fragment:
+        rebuilt += f"#{parsed.fragment}"
+    return rebuilt.rstrip("/")
 
 
 def host_of(url):
-    host = (urlparse(url).hostname or "").lower()
+    host = (urlparse(url).hostname or "").strip().lower().rstrip(".")
     return host[4:] if host.startswith("www.") else host
 
 

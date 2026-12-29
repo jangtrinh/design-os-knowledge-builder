@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from knowledge_builder.processors.web_freeze import FreezeError
 from knowledge_builder.research.review_check import claims_digest
-from tests.capture_support import append_capture
+from tests.capture_support import append_capture, append_saturation_rounds
 from tests.test_run_review import EXEC, FAIL_QUOTE, QUOTE, _atom, _bound_review, _finish, _init, _run, _source
 
 ONTOLOGY = Path(__file__).resolve().parent / "fixtures" / "ontology" / "root" / "ontology.yaml"
@@ -50,6 +50,7 @@ def _forged(root):
         ],
     )
     shutil.copy(ONTOLOGY, Path(root) / "ontology.yaml")
+    append_saturation_rounds(root, "run-1")
     _bound_review(run, claims_sha256=claims_digest(root), sources=_sources(rel_a, rel_b))
     return run
 
