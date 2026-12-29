@@ -20,6 +20,9 @@ a saved page is the same command with `--from-file <saved.html>` (no fetch); a c
 before fetching or running (`budget exhausted (used N of N): the gate will PAUSE_BUDGET`). The quote comes from the
 capture body (after a `Source-URL:`, `Fetched:` or `Command:` header), has at least 6 words and 30 characters, and
 the file counts only when the log matches its path and sha256.
+A frozen web page keeps its main text: nav, aside, site header/footer, menus and dialogs are dropped (`Extract: landmarks-v1`)
+unless too little survives (`Extract: full`). Header metadata (`Canonical-URL:`, `Published:`, `Modified:`, `Meta-Author:`,
+`Meta-Publisher:`) is a hint, never a quote. `--recheck` always searches the whole live page.
 Rejected when: a quote is shorter than that, sits only in the header, is absent from the body, or the capture is unattested;
 or a file the ledger cites is missing or changed after the freeze.
 Home: validate:verify.
@@ -45,6 +48,7 @@ existing claim with `--param into=<claim>`; optional `--param title=<text>` (new
 `--param source_id=<kebab-id>`; many at once with `--batch file.jsonl` (all or nothing). A local frozen
 file with no URL (execution output, authored example) takes `--param kind=first-party`; it never adds to independence. A pack made before this kind existed adds `first-party` to the `source` `kind` values in its own `ontology.yaml` first (the tool refuses otherwise and names the allowed list).
 Never hand-write a claim or source file.
+`K search` returns leads with `path:line`; freeze, quote and promote before anything counts.
 Rejected when: a claim names an atom the ledger does not hold, the quote is under 6 words or 30 characters, or the quote is not in the capture body.
 Home: validate:verify.
 
@@ -56,6 +60,8 @@ Keep it: for `arxiv.org`, `github.com`, `raw.githubusercontent.com`, `githubuser
 that is derived from the URL. A Source already made is corrected with
 `K action set-source --root <pack> --param source=<source-id> --param publisher=<name>` (and/or `--param kind=<kind>`):
 same refusal, and only those two keys change.
+Near-copies count once: two captures whose word 5-grams are ≥80% contained in the shorter add one publisher,
+whoever is named (syndication, mirrors, press releases); `pack status` lists them.
 Rejected when: a Source's `publisher` is one of those hosts.
 Home: validate:hosting-publisher.
 

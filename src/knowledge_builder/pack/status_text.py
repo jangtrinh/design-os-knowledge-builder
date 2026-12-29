@@ -28,6 +28,8 @@ def status_text(report):
     for item in report["deprecated_claims_cited"]:
         lines.append(f"deprecated claim {item['claim']} (use {item['superseded_by']}) still cited by: {', '.join(item['documents'])}  (re-link or re-word)")
     lines.extend(warning_lines(report["publisher_kind_conflicts"]))
+    for item in report.get("near_duplicate_captures") or []:
+        lines.append(f"near-duplicate captures: {item['a']} ~ {item['b']} ({item['containment']:.2f})")
     lines.append(f"gate: {_value(gate['decision'])} - {gate['reason']}")
     saturation = report["saturation"]
     if saturation is None:

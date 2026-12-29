@@ -90,6 +90,12 @@ class TestSkillShape(unittest.TestCase):
         self.assertGreaterEqual(len(specs), 2)
         self.assertTrue(any('"entities"' in p.read_text(encoding="utf-8") for p in specs))
 
+    def test_src_python_files_stay_under_500_lines(self):
+        src_root = REPO / "src"
+        for path in sorted(src_root.rglob("*.py")):
+            lines = len(path.read_text(encoding="utf-8").splitlines())
+            self.assertLess(lines, 500, f"{path.relative_to(REPO).as_posix()} has {lines} lines (limit < 500)")
+
 
 class TestSkillHasOneHome(unittest.TestCase):
     """A8: the bundles point at ./skills/, and no second copy of the skill can drift."""
