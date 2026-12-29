@@ -7,15 +7,43 @@ Anything outside the subset raises SchemaSyntaxError with the line number.
 from knowledge_builder.ontology.schema_flow import SchemaSyntaxError, parse_inline
 
 
+def _strip_inline_comment(line):
+    in_quote = None
+    i = 0
+    length = len(line)
+    while i < length:
+        ch = line[i]
+        if in_quote == '"':
+            if ch == "\\" and i + 1 < length:
+                i += 2
+                continue
+            if ch == '"':
+                in_quote = None
+        elif in_quote == "'":
+            if ch == "'" and i + 1 < length and line[i + 1] == "'":
+                i += 2
+                continue
+            if ch == "'":
+                in_quote = None
+        else:
+            if ch in ('"', "'"):
+                in_quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1] in (" ", "\t")):
+                return line[:i]
+        i += 1
+    return line
+
+
 def parse_schema_yaml(text):
     rows = []
     for number, raw in enumerate(text.splitlines(), start=1):
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
         if "\t" in raw[: len(raw) - len(raw.lstrip())]:
             raise SchemaSyntaxError(f"line {number}: tab indentation")
-        rows.append([len(raw) - len(raw.lstrip(" ")), stripped, number])
+        cleaned = _strip_inline_comment(raw)
+        stripped = cleaned.strip()
+        if not stripped:
+            continue
+        rows.append([len(cleaned) - len(cleaned.lstrip(" ")), stripped, number])
     if not rows:
         return {}
     value, index = _block(rows, 0, rows[0][0])
@@ -56,8 +84,10 @@ def _list(rows, index, indent):
         if not rest:
             raise SchemaSyntaxError(f"line {number}: empty list item")
         if _looks_like_pair(rest):
-            rows[index] = [indent + 2, rest, number]
-            item, index = _map(rows, index, indent + 2)
+            after_dash = text[1:]
+            content_indent = indent + 1 + (len(after_dash) - len(after_dash.lstrip(" ")))
+            rows[index] = [content_indent, rest, number]
+            item, index = _map(rows, index, content_indent)
             items.append(item)
         else:
             items.append(parse_inline(rest, number))

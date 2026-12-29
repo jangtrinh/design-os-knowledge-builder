@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.capture_support import append_capture, run_review
+from tests.capture_support import append_capture, append_saturation_rounds, run_review
 
 
 def _run(argv, stdin=""):
@@ -128,6 +128,7 @@ def _write_sufficient(root, *, alias=False):
         json.dumps(claim) + "\n" + json.dumps(failure) + "\n" + json.dumps(executed) + "\n",
         encoding="utf-8",
     )
+    append_saturation_rounds(root, "run-1")
     (run / "state.json").write_text(json.dumps(_sufficient_state()), encoding="utf-8")
     run_review(root)
     return run
@@ -338,6 +339,7 @@ class TestLedgerIndexAndAnchorGuards(unittest.TestCase):
             state = json.loads((run / "state.json").read_text(encoding="utf-8"))
             state["minimum_independent_sources"] = 3
             (run / "state.json").write_text(json.dumps(state), encoding="utf-8")
+            run_review(root)
             code, out, err = _gate(root)
             self.assertNotEqual(code, 0, out + err)
             self.assertNotIn("STOP_SUFFICIENT", out)

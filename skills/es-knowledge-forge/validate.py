@@ -77,17 +77,100 @@ def hosting_failures(root):
     return out
 
 
-def contradiction_failures(root):
+def _state_resolutions(root, run):
+    state_path = Path(root) / "_evidence" / run / "state.json"
+    if state_path.is_symlink() or not state_path.is_file():
+        return set()
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    raw = state.get("resolutions") if isinstance(state, dict) else None
+    if not isinstance(raw, list):
+        return set()
+    return {
+        item["atom"]
+        for item in raw
+        if isinstance(item, dict)
+        and isinstance(item.get("atom"), str)
+        and item["atom"].strip()
+        and isinstance(item.get("reason"), str)
+        and item["reason"].strip()
+    }
+
+
+def _claim_atom_ids(path):
+    try:
+        from knowledge_builder.frontmatter import FrontmatterError, parse_frontmatter
+
+        data = parse_frontmatter(Path(path).read_text(encoding="utf-8"))
+    except (ImportError, OSError, UnicodeError, FrontmatterError):
+        return []
+    raw = data.get("atom_ids") if isinstance(data, dict) else None
+    return [item for item in raw if isinstance(item, str) and item.strip()] if isinstance(raw, list) else []
+
+
+def contradiction_failures(root, run=None):
     objects = pack_objects(root)
+    state_resolved = _state_resolutions(root, run) if run else set()
+    resolved_atoms = set(state_resolved)
+    promoted_contradictions = set()
     out = []
-    for ident, (_path, scalars, links) in objects.items():
+    for ident, (path, scalars, links) in objects.items():
         if scalars.get("claim_type") != "CONTRADICTION":
             continue
+        atom_ids = _claim_atom_ids(path)
+        promoted_contradictions.update(atom_ids)
         partners = [objects[t][1].get("status") for k, t in links if k == "contradicts" and t in objects]
-        if scalars.get("resolution", "").strip() or scalars.get("status") == "deprecated" or "deprecated" in partners:
+        resolved_here = (
+            bool(scalars.get("resolution", "").strip())
+            or scalars.get("status") == "deprecated"
+            or "deprecated" in partners
+            or any(aid in state_resolved for aid in atom_ids)
+        )
+        if resolved_here:
+            resolved_atoms.update(atom_ids)
             continue
         out.append(f"contradictions: claim {ident} is an unresolved CONTRADICTION: run resolve-contradiction with a reason, or deprecate one side")
+    if run:
+        evidence_path = Path(root) / "_evidence" / run / "evidence.jsonl"
+        if evidence_path.is_file() and not evidence_path.is_symlink():
+            try:
+                lines = evidence_path.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeError):
+                lines = []
+            for line in lines:
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or row.get("claim_type") != "CONTRADICTION":
+                    continue
+                atom_id = row.get("id")
+                if not isinstance(atom_id, str) or not atom_id.strip():
+                    continue
+                if atom_id in resolved_atoms or atom_id in promoted_contradictions:
+                    continue
+                out.append(f"contradictions: atom {atom_id} is an unresolved CONTRADICTION in evidence.jsonl: run run resolve --atom {atom_id} --reason <text>")
     return out
+
+
+def _from_file_set(root, run):
+    from knowledge_builder.research.capture_log import CaptureLogError, canonical_path, capture_origin, load_captures
+
+    try:
+        rows = load_captures(root, run)
+    except (CaptureLogError, OSError, UnicodeError, ValueError):
+        return frozenset()
+    found = set()
+    for row in rows:
+        rel = canonical_path(row.get("path", ""))
+        digest = row.get("sha256")
+        if rel and isinstance(digest, str) and capture_origin(rows, rel, digest) == "from-file":
+            found.add(rel)
+    return frozenset(found)
 
 
 def review_failures(root, run):
@@ -108,40 +191,38 @@ def review_failures(root, run):
     researcher = state.get("researcher_runtime")
     if not isinstance(researcher, str) or not researcher.strip():
         return ["review: state.json has no researcher_runtime: record researcher_runtime before certifying"]
-    bound_keys = ("verdict", "ledger_sha256", "captures_sha256", "claims_sha256", "sources")
-    if any(key in review for key in bound_keys):
-        from knowledge_builder.research import review_check
+    from knowledge_builder.research import review_check
+    from knowledge_builder.research.capture_log import canonical_path
 
-        loaded = review_check.load_review(path.parent)
-        if loaded is None:
-            return [f"review: {where} is missing bound review fields or is malformed: re-run run review"]
-        if loaded.get("verdict") != "pass":
-            return [f"review: {where} verdict is not pass: fix the findings and re-review"]
-        runtime = loaded.get("reviewer_runtime")
-        if runtime.strip() == researcher.strip():
-            return [f"review: reviewer_runtime equals researcher_runtime ({runtime.strip()}): review on a different runtime"]
-        stale = review_check.stale_reason(loaded, root, run)
-        if stale:
-            return [f"review: {stale}"]
-        for entry in loaded["sources"]:
-            if not isinstance(entry, dict) or entry.get("status") != "ok":
-                bad = entry.get("path", "source") if isinstance(entry, dict) else "source"
-                return [f"review: {where} reports source {bad} is not ok: fix the source and re-review"]
-            missing = entry.get("missing_atoms")
-            found = entry.get("quotes_found")
-            total = entry.get("quotes_total")
-            if not isinstance(missing, list) or missing or type(found) is not int or type(total) is not int or found != total:
-                return [f"review: {where} reports missing quote(s) for source {entry.get('path', 'source')}: fix and re-review"]
-        return []
-    # A bare fixture review (no verdict or hash fields) is accepted only when passed is True
-    # and researcher_runtime differs from reviewer_runtime; the stopping gate still requires a bound file.
-    if review.get("passed") is not True:
+    loaded = review_check.load_review(path.parent)
+    if loaded is None:
+        return [f"review: {where} is missing bound review fields or is malformed: re-run run review"]
+    if loaded.get("verdict") != "pass":
         return [f"review: {where} verdict is not pass: fix the findings and re-review"]
-    runtime = review.get("reviewer_runtime")
-    if not isinstance(runtime, str) or not runtime.strip():
-        return [f"review: {where} has no reviewer_runtime: name the runtime that reviewed"]
-    if runtime.strip() == researcher.strip():
+    runtime = loaded.get("reviewer_runtime")
+    if runtime.strip().casefold() == researcher.strip().casefold():
         return [f"review: reviewer_runtime equals researcher_runtime ({runtime.strip()}): review on a different runtime"]
+    stale = review_check.stale_reason(loaded, root, run)
+    if stale:
+        return [f"review: {stale}"]
+    confirmed = set()
+    if hasattr(review_check, "_valid_confirmed_paths"):
+        confirmed = set(review_check._valid_confirmed_paths(root, run, loaded, from_file_paths=_from_file_set(root, run)))
+    for entry in loaded["sources"]:
+        if not isinstance(entry, dict):
+            return [f"review: {where} reports source source is not ok: fix the source and re-review"]
+        status = entry.get("status")
+        entry_path = canonical_path(entry.get("path", "")) if isinstance(entry.get("path"), str) else ""
+        if status != "ok":
+            if entry_path in confirmed and status in ("blocked", "unreachable"):
+                continue
+            bad = entry.get("path", "source")
+            return [f"review: {where} reports source {bad} is not ok: fix the source and re-review"]
+        missing = entry.get("missing_atoms")
+        found = entry.get("quotes_found")
+        total = entry.get("quotes_total")
+        if not isinstance(missing, list) or missing or type(found) is not int or type(total) is not int or found != total:
+            return [f"review: {where} reports missing quote(s) for source {entry.get('path', 'source')}: fix and re-review"]
     return []
 
 
@@ -167,11 +248,15 @@ def main():
         bare = {line.split()[2] + ".md" for line in graph if line.startswith("documents-without-claims: document ")}
         failures += [line for line in verify_lines(src, root, run)
                      if not any(line.endswith(f"{name}: no claim was checked") for name in bare)]
+        for item in status.get("deprecated_claims_cited") or []:
+            failures.append(
+                f"verify: deprecated claim {item['claim']} (use {item['superseded_by']}) is still cited by {', '.join(item['documents'])}: re-link or re-word"
+            )
         failures += graph
         failures += hosting_failures(root)
         failures += [f"publisher-kind: publisher {c['publisher']} appears as {', '.join(c['kinds'])}: pick one kind"
                      for c in status["publisher_kind_conflicts"]]
-        failures += contradiction_failures(root)
+        failures += contradiction_failures(root, run)
         review = review_failures(root, run)
         if not review and status["gate"]["decision"] is None:
             review = [f"review: the gate gave no decision ({status['gate']['reason']}): repair _evidence/{run} and re-review"]

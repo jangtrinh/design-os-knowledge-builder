@@ -13,6 +13,10 @@ HOSTS = [
     "https://www.arxiv.org/abs/2404.16130", "https://export.arxiv.org/abs/1", "https://hackmd.io/@o/note",
     "https://drive.google.com/file/d/abc/view", "https://docs.google.com/document/d/abc/edit",
     "https://huggingface.co/papers/2404.16130", "https://www.isca-archive.org/interspeech_2025/paper.html",
+    "https://en.wikipedia.org/wiki/X", "https://medium.com/@author/post", "https://author.substack.com/p/post",
+    "https://zenodo.org/records/1", "https://www.biorxiv.org/content/1", "https://www.medrxiv.org/content/1",
+    "https://www.reddit.com/r/python/comments/1", "https://gitlab.com/o/r", "https://bitbucket.org/o/r",
+    "https://pastebin.com/abc",
 ]
 
 
@@ -49,7 +53,7 @@ class TestHostingHosts(PackCase):
             self.assertTrue(any(f'publisher: "{publisher}"' in t for t in texts), publisher)
 
     def test_other_hosts_still_default_to_their_own_host(self):
-        for url, publisher in [("https://en.wikipedia.org/wiki/X", "en.wikipedia.org"), ("https://microsoft.github.io/graphrag/", "microsoft.github.io"),
+        for url, publisher in [("https://docs.python.org/3/", "docs.python.org"), ("https://microsoft.github.io/graphrag/", "microsoft.github.io"),
                                ("https://notgithub.com/x", "notgithub.com")]:
             with self.subTest(url=url):
                 add_atom(self.root, f"w-{publisher}", publisher.replace(".", "-"), f"Body {publisher}.", url=url)

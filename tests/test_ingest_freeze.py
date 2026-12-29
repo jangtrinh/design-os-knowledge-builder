@@ -72,14 +72,21 @@ def _run(argv):
 class _FreezeBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from knowledge_builder.processors import net_guard
+
+        cls._orig_allow_private = net_guard._ALLOW_PRIVATE_HOSTS
+        net_guard._ALLOW_PRIVATE_HOSTS = True
         cls.server = HTTPServer(("127.0.0.1", 0), _Handler)
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):
+        from knowledge_builder.processors import net_guard
+
         cls.server.shutdown()
         cls.server.server_close()
+        net_guard._ALLOW_PRIVATE_HOSTS = cls._orig_allow_private
 
     def _init(self, root):
         code, out, err = _run(
@@ -193,7 +200,7 @@ class TestIngestFreeze(_FreezeBase):
         self.assertEqual(code, 1)
         self.assertIn("403", err)
         self.assertIn("--from-file", err)
-        self.assertIn("_evidence/<run>/sources/", err)
+        self.assertNotIn("_evidence/<run>/sources/", err)
         self.assertEqual(files, [])
 
     def test_freeze_from_file_keeps_url_provenance_and_extracts_text(self):

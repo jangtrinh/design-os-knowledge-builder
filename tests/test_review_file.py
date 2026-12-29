@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.capture_support import append_capture, run_review
+from tests.capture_support import append_capture, append_saturation_rounds, run_review
 
 
 def _run(argv):
@@ -110,6 +110,7 @@ class TestReviewFileSeparateDuty(unittest.TestCase):
                 json.dumps(claim) + "\n" + json.dumps(failure) + "\n" + json.dumps(executed) + "\n",
                 encoding="utf-8",
             )
+            append_saturation_rounds(root, "run-1")
             state = {
                 "run_id": "run-1",
                 "round": 3,
@@ -175,6 +176,7 @@ class TestReviewFileSeparateDuty(unittest.TestCase):
                 json.dumps(claim) + "\n" + json.dumps(failure) + "\n" + json.dumps(executed) + "\n",
                 encoding="utf-8",
             )
+            append_saturation_rounds(root, "run-1")
             state["researcher_runtime"] = "researcher-a"
             _write_json(state_path, state)
             code, out, err = _run(argv)

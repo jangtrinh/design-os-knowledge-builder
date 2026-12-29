@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.capture_support import append_capture, run_review
+from tests.capture_support import append_capture, append_saturation_rounds, run_review
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "ontology" / "root"
 FACT_QUOTE = "Alpha facts live here. Beta facts live here."
@@ -96,6 +96,7 @@ def make_stop_run(root, run_id="run-1"):
         atom("atom-exec", "exec-1", "exec.txt", digest_e, "FACT", exec_quote, {"command": "python3 -m unittest"}),
     ]
     (run / "evidence.jsonl").write_text("".join(json.dumps(a) + "\n" for a in lines), encoding="utf-8")
+    append_saturation_rounds(root, run_id)
     state = {
         "run_id": run_id, "round": 3, "status": "RUNNING", "budget_used": 1, "budget_total": 4,
         "remaining_budget_calls": 2, "gaps": [], "resolved": [], "required_claim_ids": ["c1"],

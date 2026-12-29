@@ -135,7 +135,39 @@ def build(spec, out, src):
     for key, value in spec.get("state", {}).items():
         step(src, ["run", "state", "set", "--root", root, "--id", run, "--key", key, "--value", value])
     if spec.get("review"):
-        (root / "_evidence" / run / "review.json").write_text(json.dumps(spec["review"], indent=2) + "\n", encoding="utf-8")
+        raw_review = dict(spec["review"])
+        bound_keys = ("verdict", "ledger_sha256", "captures_sha256", "claims_sha256", "sources")
+        if not any(key in raw_review for key in bound_keys):
+            if src is not None and str(src) not in sys.path:
+                sys.path.insert(0, str(src))
+            from knowledge_builder.research.review_check import (
+                claims_digest,
+                decision_state_digest,
+                digest_file,
+                sources_digest,
+            )
+
+            run_dir = Path(root) / "_evidence" / run
+            state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+            reviewed_at = str(raw_review.get("reviewed_at") or "2026-10-13T00:00:00+00:00")
+            if "T" not in reviewed_at:
+                reviewed_at += "T00:00:00+00:00"
+            raw_review = {
+                "reviewer_runtime": raw_review.get("reviewer_runtime", ""),
+                "verdict": "pass" if raw_review.get("passed") is True else "fail",
+                "note": str(raw_review.get("note") or raw_review.get("scope") or ""),
+                "reviewed_at": reviewed_at,
+                "ledger_sha256": digest_file(run_dir / "evidence.jsonl"),
+                "captures_sha256": digest_file(run_dir / "captures.jsonl"),
+                "claims_sha256": claims_digest(root),
+                "sources_sha256": sources_digest(root),
+                "state_sha256": decision_state_digest(state),
+                "confirm_version_na": bool(raw_review.get("confirm_version_na", False)),
+                "confirm_execution_na": bool(raw_review.get("confirm_execution_na", False)),
+                "confirmed_sources": list(raw_review.get("confirmed_sources") or []),
+                "sources": [],
+            }
+        (Path(root) / "_evidence" / run / "review.json").write_text(json.dumps(raw_review, indent=2) + "\n", encoding="utf-8")
     step(src, ["index", "--root", root])
 
 

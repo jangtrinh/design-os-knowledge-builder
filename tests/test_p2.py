@@ -296,6 +296,9 @@ class TestP2LedgerLockNotesExtractors(unittest.TestCase):
                 json.dumps(claim) + "\n" + json.dumps(failure) + "\n" + json.dumps(executed) + "\n",
                 encoding="utf-8",
             )
+            from tests.capture_support import append_saturation_rounds
+
+            append_saturation_rounds(root, "run-1")
             state = {
                 "run_id": "run-1",
                 "round": 3,

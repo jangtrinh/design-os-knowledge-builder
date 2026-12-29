@@ -15,9 +15,31 @@ from knowledge_builder.containment import ContainmentError, read_text_nofollow, 
 from knowledge_builder.research.capture_log import canonical_path
 from knowledge_builder.research.review_find import must_find_atoms
 
-__all__ = ["assess", "claims_digest", "digest_file", "load_review", "must_find_atoms", "stale_reason"]
+__all__ = [
+    "DECISION_STATE_KEYS",
+    "assess",
+    "claims_digest",
+    "decision_state_digest",
+    "digest_file",
+    "load_review",
+    "must_find_atoms",
+    "sources_digest",
+    "stale_reason",
+]
 
 _HEX = frozenset("0123456789abcdef")
+DECISION_STATE_KEYS = (
+    "required_claim_ids",
+    "minimum_independent_sources",
+    "is_target_version_matched",
+    "version_applicability",
+    "version_reason",
+    "execution_applicability",
+    "execution_reason",
+    "has_viable_probe_remaining",
+    "is_blocked",
+    "block_reason",
+)
 
 
 def digest_file(path):
@@ -58,6 +80,40 @@ def claims_digest(root):
     return hashed.hexdigest()
 
 
+def sources_digest(root):
+    """sha256 of ontology.yaml and source object files, or None when there is no ontology.yaml."""
+    root = Path(root)
+    ontology = root / "ontology.yaml"
+    if os.path.islink(ontology) or not ontology.is_file():
+        return None
+    hashed = hashlib.sha256()
+    hashed.update(b"ontology.yaml\0")
+    hashed.update(ontology.read_bytes())
+    hashed.update(b"\0")
+    sources = root / "sources"
+    files = []
+    if sources.is_dir() and not os.path.islink(sources):
+        for path in sources.rglob("*"):
+            if path.is_symlink() or not path.is_file():
+                continue
+            files.append((path.relative_to(sources).as_posix(), path))
+    for rel, path in sorted(files):
+        hashed.update(rel.encode("utf-8"))
+        hashed.update(b"\0")
+        hashed.update(path.read_bytes())
+        hashed.update(b"\0")
+    return hashed.hexdigest()
+
+
+def decision_state_digest(state):
+    """Canonical JSON sha256 over the gate-decision keys in state.json."""
+    if not isinstance(state, dict):
+        return None
+    subset = {key: state.get(key) for key in DECISION_STATE_KEYS}
+    payload = json.dumps(subset, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 def _hex64(value):
     return isinstance(value, str) and len(value) == 64 and all(ch in _HEX for ch in value.lower())
 
@@ -84,6 +140,16 @@ def _recognized(review):
         return False
     if type(review.get("confirm_version_na")) is not bool or type(review.get("confirm_execution_na")) is not bool:
         return False
+    if "sources_sha256" in review:
+        sources_hash = review.get("sources_sha256")
+        if sources_hash is not None and not _hex64(sources_hash):
+            return False
+    if "state_sha256" in review and not _hex64(review.get("state_sha256")):
+        return False
+    if "confirmed_sources" in review:
+        confirmed = review.get("confirmed_sources")
+        if not isinstance(confirmed, list) or any(not isinstance(item, str) for item in confirmed):
+            return False
     return isinstance(review.get("sources"), list)
 
 
@@ -109,7 +175,7 @@ def _separated(review, state):
         return False
     if not isinstance(reviewer, str) or not reviewer.strip():
         return False
-    return reviewer.strip() != researcher.strip()
+    return reviewer.strip().casefold() != researcher.strip().casefold()
 
 
 def _same(recorded, current):
@@ -118,7 +184,18 @@ def _same(recorded, current):
     return recorded.lower() == current.lower()
 
 
-def stale_reason(review, root, run_id):
+def _load_state(run):
+    state_path = run / "state.json"
+    if os.path.islink(state_path) or not state_path.is_file():
+        return None
+    try:
+        data = json.loads(read_text_nofollow(state_path))
+    except (ContainmentError, OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def stale_reason(review, root, run_id, state=None):
     run = Path(root) / "_evidence" / run_id
     if not _same(review.get("ledger_sha256"), digest_file(run / "evidence.jsonl")):
         return "review is stale: evidence.jsonl changed after review"
@@ -131,6 +208,18 @@ def stale_reason(review, root, run_id):
             return "review is stale: claims changed after review"
     elif not _same(recorded, current):
         return "review is stale: claims changed after review"
+    if "sources_sha256" in review:
+        current_sources = sources_digest(root)
+        recorded_sources = review.get("sources_sha256")
+        if current_sources is None:
+            if recorded_sources is not None:
+                return "review is stale: sources or ontology.yaml changed after review"
+        elif not _same(recorded_sources, current_sources):
+            return "review is stale: sources or ontology.yaml changed after review"
+    if "state_sha256" in review:
+        loaded_state = _load_state(run) if state is None else state
+        if not _same(review.get("state_sha256"), decision_state_digest(loaded_state)):
+            return "review is stale: state.json decision inputs changed after review"
     return None
 
 
@@ -161,7 +250,30 @@ def _missing_line(atom_id, quotes):
     return line
 
 
-def assess(root, run_id, state, must_find, sources=None, quotes=None):
+def _valid_confirmed_paths(root, run_id, review, from_file_paths=None):
+    prefix = f"_evidence/{run_id}/"
+    run_dir = Path(root) / "_evidence" / run_id
+    confirmed = set()
+    for raw in review.get("confirmed_sources") or []:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        rel = canonical_path(raw)
+        if not rel.startswith(prefix) or ".." in rel.split("/"):
+            continue
+        if from_file_paths is not None and rel not in from_file_paths:
+            continue
+        target = Path(root) / rel
+        if os.path.islink(target) or not target.is_file():
+            continue
+        try:
+            require_inside(target, run_dir)
+        except ContainmentError:
+            continue
+        confirmed.add(rel)
+    return frozenset(confirmed)
+
+
+def assess(root, run_id, state, must_find, sources=None, quotes=None, from_file_paths=None):
     """passed, failure text, confirm flags, and paths whose quotes were all found.
 
     must_find maps an atom id to its capture path. Executed captures are omitted
@@ -173,14 +285,17 @@ def assess(root, run_id, state, must_find, sources=None, quotes=None):
         "passed": False,
         "failure": None,
         "stale": False,
+        "recognized": False,
         "confirm_version_na": False,
         "confirm_execution_na": False,
         "found_paths": frozenset(),
+        "confirmed_sources": frozenset(),
     }
     review = load_review(Path(root) / "_evidence" / run_id)
     if review is None or not _separated(review, state):
         return view
-    stale = stale_reason(review, root, run_id)
+    view["recognized"] = True
+    stale = stale_reason(review, root, run_id, state=state)
     if stale:
         view["failure"] = stale
         view["stale"] = True
@@ -190,21 +305,31 @@ def assess(root, run_id, state, must_find, sources=None, quotes=None):
     listed = review.get("sources") if sources is None else sources
     if not isinstance(listed, list):
         listed = []
-    view["found_paths"] = frozenset(
+    confirmed = _valid_confirmed_paths(root, run_id, review, from_file_paths=from_file_paths)
+    view["confirmed_sources"] = confirmed
+    by_path = _by_path(listed)
+    found = {
         canonical_path(entry["path"])
         for entry in listed
         if isinstance(entry, dict) and isinstance(entry.get("path"), str) and _quotes_found(entry)
-    )
+    }
+    for rel in confirmed:
+        entry = by_path.get(rel)
+        if entry is None or entry.get("status") in ("blocked", "unreachable"):
+            found.add(rel)
+    view["found_paths"] = frozenset(found)
     if review.get("verdict") != "pass":
         return view
     missing = []
-    by_path = _by_path(listed)
     for atom_id, path in must_find.items():
-        entry = by_path.get(canonical_path(path))
+        canon = canonical_path(path)
+        entry = by_path.get(canon)
         names = entry.get("missing_atoms") if isinstance(entry, dict) else None
         if not isinstance(names, list):
             names = []
-        if not (isinstance(entry, dict) and entry.get("status") == "ok" and atom_id not in names):
+        ok_live = isinstance(entry, dict) and entry.get("status") == "ok" and atom_id not in names
+        ok_confirmed = canon in confirmed and (entry is None or entry.get("status") in ("blocked", "unreachable"))
+        if not (ok_live or ok_confirmed):
             missing.append(atom_id)
     if missing:
         view["failure"] = "; ".join(_missing_line(atom_id, quotes) for atom_id in missing)

@@ -87,7 +87,9 @@ class TestFunctions(RootCase):
         oldest = FUNCTIONS["evidence-age-days"](self.ctx(), "alpha")
         self.assertGreaterEqual(oldest, 200)
         old.write_text("no fetched line here\n", encoding="utf-8")
-        os.utime(old, (time.time() - 3 * 86400, time.time() - 3 * 86400))
+        three_days_ago = time.time() - 3 * 86400
+        os.utime(old, (three_days_ago, three_days_ago))
+        os.utime(self.root / "_evidence/run-1/sources/source.txt", None)
         self.assertEqual(FUNCTIONS["evidence-age-days"](self.ctx(), "alpha"), 3)
 
     def test_root_code_is_never_loaded(self):

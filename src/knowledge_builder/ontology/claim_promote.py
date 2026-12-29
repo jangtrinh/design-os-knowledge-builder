@@ -173,13 +173,15 @@ def _into(root, state, stage, run, atom, params):
     source_id = _source_for(state, stage, run, atom, real, params.get("kind"), params.get("publisher"), source_id=params.get("source_id"))
     entry = _entry(run, atom, source_id)
     text = append_map_item(stage.read(claim.rel), "evidence", entry)
-    atom_ids = [*data["atom_ids"], atom.id]
+    atom_ids = [*(data.get("atom_ids") or []), atom.id]
     text = set_key(text, "atom_ids", atom_ids)
-    if not any(l.get("link_type") == "supported-by" and l.get("target_id") == source_id for l in data["link_types"]):
+    link_types = list(data.get("link_types") or [])
+    if not any(l.get("link_type") == "supported-by" and l.get("target_id") == source_id for l in link_types):
         text = add_link(text, "supported-by", source_id)
-        data["link_types"] = [*data["link_types"], {"link_type": "supported-by", "target_id": source_id}]
+        link_types.append({"link_type": "supported-by", "target_id": source_id})
+        data["link_types"] = link_types
     stage.files[claim.rel] = text
-    data["atom_ids"], data["evidence"] = atom_ids, [*data["evidence"], entry]
+    data["atom_ids"], data["evidence"] = atom_ids, [*(data.get("evidence") or []), entry]
     state.promoted[(run, atom.id)] = params["into"]
 
 

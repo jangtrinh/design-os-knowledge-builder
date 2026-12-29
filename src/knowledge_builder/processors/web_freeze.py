@@ -22,15 +22,18 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from knowledge_builder.containment import ContainmentError, read_bytes_nofollow
+from knowledge_builder.processors.net_guard import validate_public_url
 from knowledge_builder.processors.page_decoding import compression_left, decode_page
+from knowledge_builder.quote_check import normalise_newlines
 
 
 MIN_CHARS = 200
 _BOT_STATUS_CODES = {401, 403, 429}
 _BOT_FALLBACK_HINT = (
     "site blocks automated fetch; save the page from a browser and re-run with "
-    "--from-file <saved.html>, or copy plain text into _evidence/<run>/sources/<stem>.txt"
+    "--from-file <saved.html>"
 )
+_HTML_LEAD = re.compile(r"\s*<(?:!doctype\b|html\b|head\b|body\b)", re.IGNORECASE)
 STEM = re.compile(r"[a-z0-9][a-z0-9-]*")
 _SKIP = {"script", "style", "noscript", "svg", "head"}
 _BLOCK = {
@@ -75,12 +78,16 @@ def page_text(raw_html):
 
 
 class _HttpOnlyRedirect(urllib.request.HTTPRedirectHandler):
-    """Check the scheme of every redirect before it is followed."""
+    """Check the scheme and public IP of every redirect before it is followed."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         scheme = urllib.parse.urlsplit(newurl).scheme.lower()
         if scheme not in ("http", "https"):
             raise FreezeError(f"refusing redirect to a non-http(s) url: {newurl}")
+        try:
+            validate_public_url(newurl)
+        except ValueError as exc:
+            raise FreezeError(f"refusing redirect: {exc}") from exc
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -101,6 +108,10 @@ def _validate_url(url):
 
 def fetch_html(url):
     _validate_url(url)
+    try:
+        validate_public_url(url)
+    except ValueError as exc:
+        raise FreezeError(f"could not fetch {url}: {exc}") from exc
     req = urllib.request.Request(
         url,
         headers={
@@ -214,6 +225,13 @@ def _open_sources(run_fd):
         raise FreezeError(f"refusing sources directory: {exc}") from exc
 
 
+def _is_plain_text_file(from_file, raw):
+    suffix = Path(from_file).suffix.lower()
+    if suffix in (".html", ".htm", ".xhtml"):
+        return False
+    return _HTML_LEAD.match(raw[:512]) is None
+
+
 def freeze_web_source(url, root, run_id, stem, from_file=None):
     """Write _evidence/<run>/sources/<stem>.txt and return (relative path, sha256, chars).
 
@@ -227,7 +245,10 @@ def freeze_web_source(url, root, run_id, stem, from_file=None):
     sources_fd = None
     try:
         raw_html = read_local_html(from_file) if from_file is not None else fetch_html(url)
-        body = page_text(raw_html)
+        if from_file is not None and _is_plain_text_file(from_file, raw_html):
+            body = normalise_newlines(raw_html).strip()
+        else:
+            body = page_text(raw_html)
         if len(body) < MIN_CHARS:
             raise FreezeError(
                 f"extracted only {len(body)} chars from {url}; page is likely client-rendered, pick another source"

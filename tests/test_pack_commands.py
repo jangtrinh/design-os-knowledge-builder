@@ -283,7 +283,8 @@ class TestStatusAndCheck(PackInitCase):
         state["last_weighted_delta"] = 0.0
         state["researcher_runtime"] = "researcher-a"
         state_path.write_text(json.dumps(state), encoding="utf-8")
-        from tests.capture_support import run_review
+        from tests.capture_support import append_saturation_rounds, run_review
+        append_saturation_rounds(self.root, "demo-1", start_round=2)
         run_review(
             self.root, run="demo-1", confirm_version_na=True, confirm_execution_na=True,
         )

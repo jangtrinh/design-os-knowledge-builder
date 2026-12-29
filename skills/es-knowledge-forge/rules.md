@@ -50,7 +50,9 @@ Home: validate:verify.
 
 ## R6. A publisher is who wrote the page, never the host that serves it
 Keep it: for `arxiv.org`, `github.com`, `raw.githubusercontent.com`, `githubusercontent.com`, `web.archive.org`,
-`hackmd.io`, `drive.google.com`, `docs.google.com`, `huggingface.co`, `isca-archive.org` (and subdomains) pass `--param publisher=<author organisation>`; the tool refuses a hosting host
+`hackmd.io`, `drive.google.com`, `docs.google.com`, `huggingface.co`, `isca-archive.org`, `medium.com`,
+`substack.com`, `zenodo.org`, `biorxiv.org`, `medrxiv.org`, `reddit.com`, `wikipedia.org`, `gitlab.com`,
+`bitbucket.org`, `pastebin.com` (and subdomains) pass `--param publisher=<author organisation>`; the tool refuses a hosting host
 that is derived from the URL. A Source already made is corrected with
 `K action set-source --root <pack> --param source=<source-id> --param publisher=<name>` (and/or `--param kind=<kind>`):
 same refusal, and only those two keys change.
@@ -95,11 +97,13 @@ Home: validate:contradictions.
 Keep it: `K run review --root <pack> --id <run> --reviewer <runtime> --verdict pass|fail`. The reviewer runtime
 must be non-empty and must differ from `researcher_runtime`. The command re-fetches every logged `fetched` or
 `from-file` URL and checks each atom quote on the live page. It writes `_evidence/<run>/review.json` bound to the
-ledger hash, the capture-log hash, and the claim-file hash. A hand-written file without those fields is not a review.
-`validate.py` also accepts a fixture file whose `passed` is true; the stopping gate does not.
+ledger hash, the capture-log hash, the claim-file hash, the source/ontology hash, and the decision-state hash.
+A hand-written file without those fields is not a review — `validate.py` and the stopping gate both reject bare
+`{"passed": true}` files. Local `review.json` provenance is unauthenticated (see `SECURITY.md`).
 Offline, the gate trusts the sources list in that file. Certify with `K pack check --root <pack> --recheck`
-or `K gate --root <pack> --run-id <run> --recheck`: that fetch replaces the stored findings. The hashes, verdict,
-reviewer and confirm flags are still required. An unreachable page fails closed the same way as a missing quote.
+or `K gate --root <pack> --run-id <run> --recheck`: that fetch replaces the stored findings on public URLs.
+Blocked or PDF `from-file` captures may be explicitly confirmed with `--confirm-source <path>`. The hashes, verdict,
+reviewer and confirm flags are still required. An unreachable page fails closed unless confirmed as `from-file`.
 Execution captures are not re-run.
 Rejected when: the file is missing, the verdict is not pass, the reviewer equals the researcher, the hashes no longer match, or a required quote was not on the live page.
 Home: validate:review.

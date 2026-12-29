@@ -101,24 +101,28 @@ def _cited_moment(path):
 
 
 def _fetched(capture, path):
+    if path is None or not path.is_file():
+        return None
     try:
         moment = datetime.datetime.fromisoformat(str(capture.get("fetched")).replace("Z", "+00:00"))
         return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
     except ValueError:
-        return _cited_moment(path) if path is not None and path.is_file() else None
+        return _cited_moment(path)
 
 
 def evidence_age_days(ctx, ident):
-    """Whole days since the OLDEST cited source was captured; None when no cited file resolves.
+    """Whole days since the OLDEST cited source was captured; None when no cited file resolves or timestamp is in the future.
 
     A document that cites claims, a claim, and a source are aged by the captures the claims rest on.
     """
+    now = datetime.datetime.now(datetime.timezone.utc)
     obj = ctx.graph.get(ident)
     chain = traverse(ctx.graph, obj)
     if chain is not None and chain.captures:
         moments = [m for _s, c in chain.captures if (m := _fetched(c, resolve_inside(ctx.root, c.get("evidence_uri")))) is not None]
         if moments:
-            return max(0, (datetime.datetime.now(datetime.timezone.utc) - min(moments)).days)
+            oldest = min(moments)
+            return None if oldest > now else (now - oldest).days
     sources = obj.data.get("source_attribution") if obj and obj.data else None
     moments = []
     for item in sources if isinstance(sources, list) else []:
@@ -128,7 +132,8 @@ def evidence_age_days(ctx, ident):
             moments.append(_cited_moment(path))
     if not moments:
         return None
-    return max(0, (datetime.datetime.now(datetime.timezone.utc) - min(moments)).days)
+    oldest = min(moments)
+    return None if oldest > now else (now - oldest).days
 
 
 def runs_stop_sufficient(ctx, ident, tier):

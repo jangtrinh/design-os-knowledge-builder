@@ -234,6 +234,10 @@ class TestExecutionNotApplicable(unittest.TestCase):
         for row in rows:
             row["metadata"].pop("command", None)
         (run / "evidence.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        if state_extra.get("consecutive_low_delta_rounds") == 3:
+            from tests.capture_support import append_saturation_rounds
+
+            append_saturation_rounds(root, "run-1")
         run_review(root, confirm_version_na=True, confirm_execution_na=True)
         return run
 
