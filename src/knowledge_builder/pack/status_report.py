@@ -1,14 +1,18 @@
 """pack status: one report dict for a pack root. Reads only; the CLI renders it as text or JSON."""
 
 from pathlib import Path
+import stat
 
 from knowledge_builder.containment import ContainmentError
 from knowledge_builder.ontology.action_log import rejected_count
+from knowledge_builder.ontology.cited_paths import resolve_inside
+from knowledge_builder.ontology.near_dup import near_duplicate_pairs
 from knowledge_builder.ontology.objects import load_graph
 from knowledge_builder.ontology.schema import OntologyError, load_ontology
 from knowledge_builder.pack import graph_counts
 from knowledge_builder.pack.init_pack import PackError, read_pack
 from knowledge_builder.pack.publisher_kinds import publisher_kind_conflicts
+from knowledge_builder.quote_rules import capture_body
 from knowledge_builder.research.ledger import AtomicResearchLedger
 from knowledge_builder.research.ledger_gate import LedgerGateError, _run_dir, ledger_evaluation_input
 from knowledge_builder.research.saturation import backfill_count, cited_quotes, measure_rounds, uncited_novel_by_round
@@ -99,6 +103,44 @@ def extra_runs_report(root, primary_run, promoted):
     return found
 
 
+def near_duplicate_captures(root, ontology, graph, run):
+    """Pairs of claim-referenced or run-source captures that are exact or near duplicates."""
+    root = Path(root)
+    uris = {
+        e.get("evidence_uri")
+        for claim in graph_counts.of_interface(ontology, graph, "evidence-claim")
+        for e in claim.data.get("evidence") or []
+        if isinstance(e, dict) and isinstance(e.get("evidence_uri"), str) and e.get("evidence_uri").strip()
+    }
+    if isinstance(run, str) and run not in {"", ".", ".."} and "/" not in run and "\\" not in run:
+        evidence = root / "_evidence"
+        run_dir = evidence / run
+        sources_dir = run_dir / "sources"
+        if (
+            not evidence.is_symlink() and evidence.is_dir()
+            and not run_dir.is_symlink() and run_dir.is_dir()
+            and not sources_dir.is_symlink() and sources_dir.is_dir()
+        ):
+            for entry in sorted(sources_dir.iterdir(), key=lambda p: p.name):
+                if entry.suffix.lower() != ".txt" or entry.is_symlink():
+                    continue
+                if stat.S_ISREG(entry.lstat().st_mode):
+                    uris.add(entry.relative_to(root).as_posix())
+    bodies = {}
+    for uri in sorted(uris):
+        raw_path = root / uri
+        if raw_path.is_symlink():
+            continue
+        path = resolve_inside(root, uri)
+        if path is None or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            bodies[uri] = capture_body(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            continue
+    return [{"a": a, "b": b, "containment": round(score, 2)} for a, b, score in near_duplicate_pairs(bodies)]
+
+
 def build_status(root, run=None, *, recheck=False):
     root, ontology, graph = load_pack(root)
     meta = read_pack(root)
@@ -124,6 +166,7 @@ def build_status(root, run=None, *, recheck=False):
         "derived_blocks": derived,
         "deprecated_claims_cited": graph_counts.deprecated_cited(ontology, graph),
         "publisher_kind_conflicts": publisher_kind_conflicts(ontology, graph),
+        "near_duplicate_captures": near_duplicate_captures(root, ontology, graph, run),
         "verify": {"failures": len(failures)},
         "gate": gate,
         "saturation": saturation,

@@ -7,7 +7,6 @@ some servers compress regardless. An existing file is never overwritten.
 
 import gzip
 import hashlib
-import html
 import http.client
 import io
 import os
@@ -18,10 +17,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from html.parser import HTMLParser
 from pathlib import Path
 
 from knowledge_builder.containment import ContainmentError, read_bytes_nofollow
+from knowledge_builder.processors.html_text import extract_html, page_text
 from knowledge_builder.processors.net_guard import validate_public_url
 from knowledge_builder.processors.page_decoding import compression_left, decode_page
 from knowledge_builder.quote_check import normalise_newlines
@@ -35,46 +34,11 @@ _BOT_FALLBACK_HINT = (
 )
 _HTML_LEAD = re.compile(r"\s*<(?:!doctype\b|html\b|head\b|body\b)", re.IGNORECASE)
 STEM = re.compile(r"[a-z0-9][a-z0-9-]*")
-_SKIP = {"script", "style", "noscript", "svg", "head"}
-_BLOCK = {
-    "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "br", "pre",
-    "section", "article", "td", "th", "dt", "dd",
-}
+_METADATA_HEADER_KEYS = ("Canonical-URL", "Published", "Modified", "Meta-Author", "Meta-Publisher")
 
 
 class FreezeError(Exception):
     """The page could not be frozen. Nothing was written."""
-
-
-class _TextExtractor(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.parts = []
-        self.skip_depth = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in _SKIP:
-            self.skip_depth += 1
-        elif tag in _BLOCK:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in _SKIP and self.skip_depth:
-            self.skip_depth -= 1
-        elif tag in _BLOCK:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if not self.skip_depth:
-            self.parts.append(data)
-
-
-def page_text(raw_html):
-    parser = _TextExtractor()
-    parser.feed(raw_html)
-    text = html.unescape("".join(parser.parts))
-    lines = [re.sub(r"[ \t ]+", " ", line).strip() for line in text.split("\n")]
-    return "\n".join(line for line in lines if line)
 
 
 class _HttpOnlyRedirect(urllib.request.HTTPRedirectHandler):
@@ -245,16 +209,31 @@ def freeze_web_source(url, root, run_id, stem, from_file=None):
     sources_fd = None
     try:
         raw_html = read_local_html(from_file) if from_file is not None else fetch_html(url)
+        fetched = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if from_file is not None and _is_plain_text_file(from_file, raw_html):
             body = normalise_newlines(raw_html).strip()
+            if len(body) < MIN_CHARS:
+                raise FreezeError(
+                    f"extracted only {len(body)} chars from {url}; page is likely client-rendered, pick another source"
+                )
+            payload = f"Source-URL: {url}\nFetched: {fetched}\n\n{body}\n".encode("utf-8")
         else:
-            body = page_text(raw_html)
-        if len(body) < MIN_CHARS:
-            raise FreezeError(
-                f"extracted only {len(body)} chars from {url}; page is likely client-rendered, pick another source"
-            )
-        fetched = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        payload = f"Source-URL: {url}\nFetched: {fetched}\n\n{body}\n".encode("utf-8")
+            extracted = extract_html(raw_html, source_url=url, min_chars=MIN_CHARS)
+            body = extracted.body
+            if len(body) < MIN_CHARS:
+                raise FreezeError(
+                    f"extracted only {len(body)} chars from {url}; page is likely client-rendered, pick another source"
+                )
+            header_lines = [
+                f"Source-URL: {url}",
+                f"Fetched: {fetched}",
+                f"Extract: {extracted.extract_mode}",
+            ]
+            for key in _METADATA_HEADER_KEYS:
+                value = extracted.metadata.get(key)
+                if isinstance(value, str) and value and "\r" not in value and "\n" not in value:
+                    header_lines.append(f"{key}: {value}")
+            payload = ("\n".join(header_lines) + f"\n\n{body}\n").encode("utf-8")
         sources_fd = _open_sources(run_fd)
         name = f"{stem}.txt"
         try:

@@ -37,6 +37,7 @@ The real pipeline, step by step, with closing conditions, is in
 K pack init --root P --topic "<topic>" --run R --researcher <runtime>     # then proposal -> owner approval
 K ingest --freeze <url> --root P --run R --stem <stem>                    # fetches; --from-file does not
 K run exec --root P --id R --stem <stem> -- <argv...>                     # local capture; one budget call
+K search --root P "<words>" [--uncited]                                  # leads with path:line; never evidence
 echo '<atom json>' | K run record --root P --id R                         # round + novel on every atom
 K action promote-claim --root P --param atom=<id> --param id=<claim-id>   # --into / --batch / publisher= / kind=
 K action set-source --root P --param source=<source-id> --param publisher=<name>   # and/or kind=; fixes an existing Source
@@ -49,9 +50,8 @@ K run state set --root P --id R --key version_applicability --value not_applicab
 ```
 Document bodies carry `<!-- ease:claim id=<claim> -->` anchors, written between create-object and add-link, then
 `K index --root P`. A different runtime runs `run review`, which re-fetches logged URLs and writes `_evidence/R/review.json` (rule R12).
-For fixtures and tiny packs, [build.py](build.py) runs the same CLI from a JSON spec
-([references/build-spec.md](references/build-spec.md), [examples/tiny-document-pack.json](examples/tiny-document-pack.json),
-[examples/tiny-entity-pack.json](examples/tiny-entity-pack.json)) into a new directory and prints its path:
+Fixtures/tiny packs: [build.py](build.py) runs the same CLI from a JSON spec ([references/build-spec.md](references/build-spec.md);
+[examples/tiny-document-pack.json](examples/tiny-document-pack.json), [examples/tiny-entity-pack.json](examples/tiny-entity-pack.json)) into a new dir, printing its path:
 
 ```sh
 python3 skills/es-knowledge-forge/build.py --spec skills/es-knowledge-forge/examples/tiny-entity-pack.json --output-dir /absolute/new-pack

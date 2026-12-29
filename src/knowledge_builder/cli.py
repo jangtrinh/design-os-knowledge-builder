@@ -261,6 +261,9 @@ def main():
     from knowledge_builder.pack.cli_pack import register_pack
 
     register_pack(subparsers, _Parser)
+    from knowledge_builder.retrieval.search import register_search
+
+    register_search(subparsers, _Parser)
 
     args = parser.parse_args()
     try:
