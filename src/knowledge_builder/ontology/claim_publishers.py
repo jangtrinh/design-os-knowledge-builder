@@ -89,14 +89,71 @@ def _independent(root, entries, body_cache):
         else:
             pending.append(names)
     pending = [g for g in pending if not (g & counted)]
-    while pending:
+    return len(counted) + _min_hitting_set_size(pending)
+
+
+def _greedy_cover_size(groups):
+    uncovered = list(groups)
+    chosen = 0
+    while uncovered:
         best = min(
-            {name for g in pending for name in g},
-            key=lambda name: (-sum(name in g for g in pending), name),
+            {name for group in uncovered for name in group},
+            key=lambda name: (-sum(name in group for group in uncovered), name),
         )
-        counted.add(best)
-        pending = [g for g in pending if best not in g]
-    return len(counted)
+        chosen += 1
+        uncovered = [group for group in uncovered if best not in group]
+    return chosen
+
+
+def _domination_presolve(groups):
+    unique = {frozenset(group) for group in groups if group}
+    kept = []
+    for group in sorted(unique, key=lambda s: (len(s), sorted(s))):
+        if any(existing <= group for existing in kept):
+            continue
+        kept.append(group)
+    return kept
+
+
+def _packing_lower_bound(uncovered):
+    used = set()
+    count = 0
+    for group in sorted(uncovered, key=lambda s: (len(s), sorted(s))):
+        if not (group & used):
+            used.update(group)
+            count += 1
+    return count
+
+
+def _min_hitting_set_size(pending):
+    reduced = _domination_presolve(pending)
+    if not reduced:
+        return 0
+    best = _greedy_cover_size(reduced)
+    all_pubs = set().union(*reduced)
+    if len(reduced) > 20 or len(all_pubs) > 40:
+        return best
+
+    def solve(uncovered, chosen):
+        nonlocal best
+        if not uncovered:
+            if chosen < best:
+                best = chosen
+            return
+        if chosen + _packing_lower_bound(uncovered) >= best:
+            return
+        target = min(uncovered, key=lambda s: (len(s), sorted(s)))
+        candidates = sorted(
+            target,
+            key=lambda name: (-sum(name in s for s in uncovered), name),
+        )
+        for cand in candidates:
+            if chosen + 1 >= best:
+                break
+            solve([s for s in uncovered if cand not in s], chosen + 1)
+
+    solve(reduced, 0)
+    return best
 
 
 def publisher_count(root, run_id, atom_ids):

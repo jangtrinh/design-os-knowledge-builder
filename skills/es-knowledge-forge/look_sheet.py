@@ -56,6 +56,10 @@ def sheet_html(status, graph):
     sat = "n/a" if saturation is None else "; ".join(f"r{r['round']} {r['novel']}/{r['atoms']} novel" for r in saturation["rounds"]) or "no atoms"
     warnings = [f"publisher {c['publisher']} appears as {', '.join(c['kinds'])}: pick one kind" for c in status["publisher_kind_conflicts"]]
     warnings += [f"deprecated claim {d['claim']} still cited by {', '.join(d['documents'])}" for d in status["deprecated_claims_cited"]]
+    warnings += [
+        f"near-duplicate captures: {pair['a']} ~ {pair['b']} ({pair['containment']:.2f})"
+        for pair in status.get("near_duplicate_captures") or []
+    ]
     docs = graph["documents"]
     shown = docs[:MAX_ROWS]
     more = f'<p class="sub">… {len(docs) - MAX_ROWS} more documents not shown</p>' if len(docs) > MAX_ROWS else ""

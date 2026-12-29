@@ -25,6 +25,56 @@ class TestLookWithoutBrowser(BuiltExamples):
         self.assertIn("index.json", err)
 
 
+class TestLookSheetHtml(unittest.TestCase):
+    def _load_sheet_html(self):
+        import sys
+
+        sys.path.insert(0, str(SKILL))
+        try:
+            from look_sheet import sheet_html
+        finally:
+            sys.path.remove(str(SKILL))
+        return sheet_html
+
+    def _base_status_and_graph(self, near_dups):
+        status = {
+            "topic": "Demo",
+            "run": "r1",
+            "root": "/tmp/pack",
+            "gate": {"decision": "STOP_SUFFICIENT", "reason": "ok"},
+            "saturation": None,
+            "publisher_kind_conflicts": [],
+            "deprecated_claims_cited": [],
+            "near_duplicate_captures": near_dups,
+            "objects": {"by_type": {"claim": 1}},
+            "claims": {"with_2_publishers": 1, "duplicate_statements": []},
+            "uncited_claims": 0,
+            "documents_without_claims": 0,
+            "unpromoted_atoms": 0,
+            "derived_blocks": 0,
+            "verify": {"failures": 0},
+        }
+        graph = {"documents": [], "cited_claims": 1, "sources": 2, "entities": []}
+        return status, graph
+
+    def test_sheet_html_renders_near_duplicate_warnings_and_none_when_empty(self):
+        sheet_html = self._load_sheet_html()
+        status, graph = self._base_status_and_graph(
+            [{"a": "_evidence/r1/sources/a.txt", "b": "_evidence/r1/sources/b.txt", "containment": 0.95}]
+        )
+        rendered = sheet_html(status, graph)
+        self.assertIn(
+            "near-duplicate captures: _evidence/r1/sources/a.txt ~ _evidence/r1/sources/b.txt (0.95)",
+            rendered,
+        )
+        self.assertNotIn("<h2>Warnings</h2><p class=\"sub\">none</p>", rendered)
+
+        empty_status, empty_graph = self._base_status_and_graph([])
+        empty_rendered = sheet_html(empty_status, empty_graph)
+        self.assertIn("<h2>Warnings</h2><p class=\"sub\">none</p>", empty_rendered)
+        self.assertNotIn("near-duplicate captures:", empty_rendered)
+
+
 @unittest.skipUnless(browser_available(), "no Chrome/Chromium on this machine: look.py exits 2 (LOOK: NOT RUN)")
 class TestLookWithBrowser(BuiltExamples):
     def test_a6_each_example_renders_a_sheet_and_passes_l1_to_l4(self):

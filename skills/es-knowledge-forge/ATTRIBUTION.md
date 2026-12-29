@@ -16,6 +16,7 @@
 | [MiniCheck](https://github.com/Liyan06/MiniCheck) | Leave-one-sentence-out / negative-mutation test fixtures | Apache-2.0; test-design idea only, no code copied |
 | Broder, "On the resemblance and containment of documents" (1997) | Shingle containment measure | Academic method; no text copied |
 | [MinerU](https://github.com/opendatalab/MinerU) | Optional external CLI preparer (`mineru-kit parse`) for PDF, Office, and image inputs | MinerU Open Source License; optional external CLI only, zero code or weights bundled |
+| [google/or-tools](https://github.com/google/or-tools) | Exact set-cover presolve/lower-bound and graph cycle check | Apache-2.0; ideas only — exact set-cover presolve/lower-bound and graph cycle check re-implemented in stdlib Python, no code copied |
 | basic-memory (AGPL-3.0), zk (GPL-3.0) | Surveyed only; **not used** | Copyleft clean-room wall: implementers did not read their source; nothing copied |
 
 ## Hairline permission notice
