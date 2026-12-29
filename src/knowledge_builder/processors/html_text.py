@@ -140,6 +140,17 @@ def _first_valid(candidates: list[str], fn) -> str | None:
     return None
 
 
+def _is_mid_line(parts: list[str]) -> bool:
+    for part in reversed(parts):
+        idx = part.rfind("\n")
+        tail = part[idx + 1 :] if idx != -1 else part
+        if any(not ch.isspace() for ch in tail):
+            return True
+        if idx != -1:
+            return False
+    return False
+
+
 class _PageExtractor(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -149,14 +160,11 @@ class _PageExtractor(HTMLParser):
         self.prune_depth = 0
         self.content_depth = 0
         self._stack: list[tuple[str, bool, bool]] = []
-        self._in_title = False
-        self._title_parts: list[str] = []
         self._in_jsonld = False
         self._jsonld_parts: list[str] = []
         self._jsonld_len = 0
         self._jsonld_overflow = False
         self.buckets: dict[str, list[str]] = {
-            "title": [],
             "canonical": [],
             "og_url": [],
             "ld_published": [],
@@ -172,10 +180,7 @@ class _PageExtractor(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr_map = {k.lower(): (v or "") for k, v in attrs}
-        if tag == "title" and not self._in_title:
-            self._in_title = True
-            self._title_parts = []
-        elif tag == "link":
+        if tag == "link":
             if "canonical" in attr_map.get("rel", "").lower().split() and attr_map.get("href"):
                 self.buckets["canonical"].append(attr_map["href"])
         elif tag == "meta":
@@ -205,10 +210,9 @@ class _PageExtractor(HTMLParser):
         if tag in _SKIP:
             self.skip_depth += 1
         elif tag in _BLOCK:
-            if not self.skip_depth:
-                self.full_parts.append("\n")
-                if not self.prune_depth:
-                    self.pruned_parts.append("\n")
+            self.full_parts.append("\n")
+            if not self.skip_depth and not self.prune_depth:
+                self.pruned_parts.append("\n")
 
         roles = set(attr_map.get("role", "").strip().lower().split())
         drop = (
@@ -219,6 +223,8 @@ class _PageExtractor(HTMLParser):
                 and (tag in _DROP_OUTSIDE_CONTENT_TAGS or bool(roles & _DROP_OUTSIDE_CONTENT_ROLES))
             )
         )
+        if drop and self.prune_depth == 0 and _is_mid_line(self.pruned_parts):
+            drop = False
         is_content = tag in _CONTENT_TAGS
         if tag not in _VOID_TAGS:
             was_pruned = self.prune_depth > 0
@@ -231,11 +237,7 @@ class _PageExtractor(HTMLParser):
                 self.pruned_parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "title" and self._in_title:
-            self._in_title = False
-            if self._title_parts:
-                self.buckets["title"].append("".join(self._title_parts))
-        elif tag == "script" and self._in_jsonld:
+        if tag == "script" and self._in_jsonld:
             self._in_jsonld = False
             if not self._jsonld_overflow:
                 try:
@@ -249,10 +251,9 @@ class _PageExtractor(HTMLParser):
         if tag in _SKIP and self.skip_depth:
             self.skip_depth -= 1
         elif tag in _BLOCK:
-            if not self.skip_depth:
-                self.full_parts.append("\n")
-                if not self.prune_depth:
-                    self.pruned_parts.append("\n")
+            self.full_parts.append("\n")
+            if not self.skip_depth and not self.prune_depth:
+                self.pruned_parts.append("\n")
 
         for idx in range(len(self._stack) - 1, -1, -1):
             if self._stack[idx][0] == tag:
@@ -268,8 +269,6 @@ class _PageExtractor(HTMLParser):
                 break
 
     def handle_data(self, data: str) -> None:
-        if self._in_title:
-            self._title_parts.append(data)
         if self._in_jsonld and not self._jsonld_overflow:
             self._jsonld_len += len(data)
             if self._jsonld_len > _MAX_JSONLD_CHARS:

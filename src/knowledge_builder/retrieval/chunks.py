@@ -137,7 +137,12 @@ def _atomic_blocks(lines: list[str], start: int) -> list[tuple[int, int, bool]]:
             pos = end
             continue
         end = pos + 1
+        chars = len(lines[pos])
         while end < n and lines[end].strip() and not _FENCE_OPEN.match(lines[end]):
+            next_chars = chars + 1 + len(lines[end])
+            if end - pos >= MAX_CHUNK_LINES or next_chars > MAX_CHUNK_CHARS:
+                break
+            chars = next_chars
             end += 1
         blocks.append((pos, end, False))
         pos = end

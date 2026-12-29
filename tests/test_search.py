@@ -57,6 +57,20 @@ class TestChunking(unittest.TestCase):
         self.assertEqual(big_chunks[1].start, MAX_FENCE_LINES + 1)
         self.assertEqual(big_chunks[1].end, 92)
 
+    def test_blank_line_free_text_splits_on_line_and_char_caps_without_looping(self):
+        # 200 lines * ~160 chars, no blank lines
+        lines = [f"line {i:03d} " + ("x" * 150) for i in range(1, 201)]
+        chunks = chunk_lines("\n".join(lines))
+        self.assertGreaterEqual(len(chunks), 5)
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk.lines), 40)
+            self.assertLessEqual(sum(len(ln) for ln in chunk.lines) + len(chunk.lines) - 1, 2000)
+        # Single huge line > 2000 chars still emits as 1 chunk (no infinite loop)
+        huge = "y" * 2500
+        huge_chunks = chunk_lines(huge)
+        self.assertEqual(len(huge_chunks), 1)
+        self.assertEqual((huge_chunks[0].start, huge_chunks[0].end), (1, 1))
+
 
 @unittest.skipUnless(fts5_available(), "SQLite FTS5 unavailable in this Python build")
 class TestSearch(unittest.TestCase):
@@ -211,6 +225,31 @@ class TestSearch(unittest.TestCase):
         code, out, err = _run_cli(["knowledge-builder", "search", "--root", str(root / "missing"), "present"])
         self.assertEqual(code, 2)
 
+    def test_underscore_tokens_match_unicode61_splitting(self):
+        root = self._make_root()
+        self._write(root, "docs/code.md", "Helper calls foo and __init__ setup.\n")
+        code, lines, err = search_root(root, "foo _")
+        self.assertEqual(code, 0, err)
+        self.assertIn("docs/code.md:1  doc  ", "\n".join(lines))
+
+        code, lines, err = search_root(root, "__init__")
+        self.assertEqual(code, 0, err)
+        self.assertIn("docs/code.md:1  doc  ", "\n".join(lines))
+
+        code, lines, err = search_root(root, "___")
+        self.assertEqual(code, 2)
+        self.assertTrue(err)
+
+    def test_ansi_and_control_sequences_are_sanitized_in_snippets(self):
+        root = self._make_root()
+        self._write(root, "docs/esc.md", "cleanlead \x1b[2J\x1b]0;pwned\x07 trailing\n")
+        code, out, err = _run_cli(["knowledge-builder", "search", "--root", str(root), "cleanlead"])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("cleanlead", out)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\x07", out)
+        self.assertNotIn("pwned", out)
+
 
 @unittest.skipUnless(fts5_available(), "SQLite FTS5 unavailable in this Python build")
 class TestSearchUncited(PackCase):
@@ -298,6 +337,32 @@ class TestSearchUncited(PackCase):
         self.assertEqual(state_path.read_bytes(), before_state)
         gate_after = _run_cli(["knowledge-builder", "gate", "--root", str(self.root), "--run-id", "s1"])
         self.assertEqual(gate_after, gate_before)
+
+    def test_uncited_blank_line_free_html_capture_excludes_only_cited_chunk(self):
+        quoted = "First capture body line already cited in pack documentation." + (" filler" * 16)
+        rows = [quoted]
+        for i in range(2, 201):
+            token = " zebrafish99" if i == 195 else ""
+            rows.append(f"Row {i:03d} dense html capture paragraph without blank lines{token}." + (" detail" * 14))
+        body = "\n".join(rows)
+        self.assertGreater(len(body), 30_000)
+        rel, sha = self._write_capture("cap-dense", body)
+        write_document(
+            self.root,
+            "doc-dense",
+            [],
+            [quoted, f'<!-- ease:source ref="{rel}" sha256="{sha}" quote="{quoted}" -->'],
+            rel,
+            sha,
+        )
+        # Header (2 lines) + blank separator (1 line) -> body row 1 is physical line 4, row 195 is physical line 198
+        code, lines, err = search_root(self.root, "already cited", uncited=True)
+        self.assertEqual(code, 1, err)
+
+        code, lines, err = search_root(self.root, "zebrafish99", uncited=True)
+        self.assertEqual(code, 0, err)
+        self.assertTrue(lines[1].startswith(f"{rel}:198  source  Row 195 "), lines)
+        self.assertGreaterEqual(int(lines[-1].split()[5]), 5)
 
 
 if __name__ == "__main__":

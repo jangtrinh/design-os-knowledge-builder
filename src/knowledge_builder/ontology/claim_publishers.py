@@ -1,5 +1,7 @@
 """Independence for the stopping gate in a pack: distinct publishers of the Sources the verified atoms map to."""
 
+from pathlib import Path
+
 from knowledge_builder.ontology.cited_paths import resolve_inside
 from knowledge_builder.ontology.claim_checks import CLAIM_INTERFACE
 from knowledge_builder.ontology.near_dup import cluster_keys
@@ -15,16 +17,6 @@ def normalize_publisher(name):
     """Strip zero-width characters, collapse whitespace, strip trailing dots, and casefold."""
     cleaned = name.translate(_ZERO_WIDTH).strip().rstrip(".")
     return " ".join(cleaned.split()).casefold()
-
-
-def _load_capture_body(root, rel):
-    path = resolve_inside(root, rel)
-    if path is None or not path.is_file():
-        return None
-    try:
-        return capture_body(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError):
-        return None
 
 
 def _load_pack(root):
@@ -50,32 +42,61 @@ def _claim_entries(graph, claim, run_id, wanted):
         if not norm:
             continue
         uri = entry.get("evidence_uri")
-        entries.append((uri if isinstance(uri, str) and uri else None, norm))
+        clean_uri = uri.strip() if isinstance(uri, str) and uri.strip() else None
+        entries.append((clean_uri, norm))
     return entries
 
 
 def _independent(root, entries, body_cache):
-    """Count distinct publishers after clustering identical and near-duplicate capture bodies."""
-    ordered = sorted(entries, key=lambda item: (item[0] or "", item[1]))
+    """Count distinct publishers with order-independent, fail-closed min-cover clustering."""
+    root_resolved = Path(root).expanduser().resolve()
     bodies = {}
-    for uri, _norm in ordered:
-        if uri is None or uri in bodies:
+    normalized_entries = []
+    for raw_uri, norm in entries:
+        if raw_uri is None:
+            normalized_entries.append((None, norm))
             continue
-        if uri not in body_cache:
-            body_cache[uri] = _load_capture_body(root, uri)
-        if body_cache[uri] is not None:
-            bodies[uri] = body_cache[uri]
+        path = resolve_inside(root_resolved, raw_uri)
+        if path is None:
+            normalized_entries.append((None, norm))
+            continue
+        canon = path.relative_to(root_resolved).as_posix()
+        if canon not in body_cache:
+            if not path.is_file():
+                body_cache[canon] = None
+            else:
+                try:
+                    body_cache[canon] = capture_body(path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError):
+                    body_cache[canon] = None
+        if body_cache[canon] is None:
+            normalized_entries.append((None, norm))
+        else:
+            bodies[canon] = body_cache[canon]
+            normalized_entries.append((canon, norm))
     clusters = cluster_keys(bodies)
-    publishers = set()
-    cluster_owner = {}
-    for uri, norm in ordered:
-        if uri is not None and uri in clusters:
-            key = clusters[uri]
-            if key in cluster_owner and cluster_owner[key] != norm:
-                continue
-            cluster_owner.setdefault(key, norm)
-        publishers.add(norm)
-    return len(publishers)
+    counted = set()
+    groups = {}
+    for canon_uri, norm in normalized_entries:
+        if canon_uri is not None and canon_uri in clusters:
+            groups.setdefault(clusters[canon_uri], set()).add(norm)
+        else:
+            counted.add(norm)
+    pending = []
+    for names in groups.values():
+        if len(names) == 1:
+            counted.update(names)
+        else:
+            pending.append(names)
+    pending = [g for g in pending if not (g & counted)]
+    while pending:
+        best = min(
+            {name for g in pending for name in g},
+            key=lambda name: (-sum(name in g for g in pending), name),
+        )
+        counted.add(best)
+        pending = [g for g in pending if best not in g]
+    return len(counted)
 
 
 def publisher_count(root, run_id, atom_ids):

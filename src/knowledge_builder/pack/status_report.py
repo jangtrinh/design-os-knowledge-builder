@@ -105,15 +105,15 @@ def extra_runs_report(root, primary_run, promoted):
 
 def near_duplicate_captures(root, ontology, graph, run):
     """Pairs of claim-referenced or run-source captures that are exact or near duplicates."""
-    root = Path(root)
+    root_resolved = Path(root).expanduser().resolve()
     uris = {
-        e.get("evidence_uri")
+        e.get("evidence_uri").strip()
         for claim in graph_counts.of_interface(ontology, graph, "evidence-claim")
         for e in claim.data.get("evidence") or []
         if isinstance(e, dict) and isinstance(e.get("evidence_uri"), str) and e.get("evidence_uri").strip()
     }
     if isinstance(run, str) and run not in {"", ".", ".."} and "/" not in run and "\\" not in run:
-        evidence = root / "_evidence"
+        evidence = root_resolved / "_evidence"
         run_dir = evidence / run
         sources_dir = run_dir / "sources"
         if (
@@ -125,17 +125,22 @@ def near_duplicate_captures(root, ontology, graph, run):
                 if entry.suffix.lower() != ".txt" or entry.is_symlink():
                     continue
                 if stat.S_ISREG(entry.lstat().st_mode):
-                    uris.add(entry.relative_to(root).as_posix())
+                    uris.add(entry.relative_to(root_resolved).as_posix())
     bodies = {}
     for uri in sorted(uris):
-        raw_path = root / uri
+        if uri.lower().startswith("file:") or uri.startswith(("/", "\\")) or Path(uri).is_absolute():
+            continue
+        raw_path = root_resolved / uri
         if raw_path.is_symlink():
             continue
-        path = resolve_inside(root, uri)
+        path = resolve_inside(root_resolved, uri)
         if path is None or path.is_symlink() or not path.is_file():
             continue
+        canon = path.relative_to(root_resolved).as_posix()
+        if canon in bodies:
+            continue
         try:
-            bodies[uri] = capture_body(path.read_text(encoding="utf-8"))
+            bodies[canon] = capture_body(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError):
             continue
     return [{"a": a, "b": b, "containment": round(score, 2)} for a, b, score in near_duplicate_pairs(bodies)]

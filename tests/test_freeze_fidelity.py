@@ -188,8 +188,17 @@ class TestLandmarkPruning(unittest.TestCase):
             "<div role='dialog'>Popup text</div><footer>Article byline footer.</footer></article></main>"
             "<aside><p>Related links</p></aside><footer>Site copyright</footer></body></html>"
         )
-        samples = [INGEST_PAGE, rich, f"<html><body><p>{WESTERN}</p></body></html>",
-                   f"<html><body><p>{VIET}</p></body></html>", f"<html><body><p>{JAPANESE}</p></body></html>"]
+        samples = [
+            INGEST_PAGE,
+            rich,
+            f"<html><body><p>{WESTERN}</p></body></html>",
+            f"<html><body><p>{VIET}</p></body></html>",
+            f"<html><body><p>{JAPANESE}</p></body></html>",
+            "<span>Revenue</span><noscript><div>x</div></noscript><span>grew</span>",
+            "Price<svg><foreignObject><div>hidden</div></foreignObject></svg>rose",
+        ]
+        self.assertEqual(page_text("<span>Revenue</span><noscript><div>x</div></noscript><span>grew</span>"), "Revenue\ngrew")
+        self.assertEqual(page_text("Price<svg><foreignObject><div>hidden</div></foreignObject></svg>rose"), "Price\nrose")
         for _name, (mime, raw_bytes, _extra) in PAGES.items():
             if mime.startswith("text/html"):
                 try:
@@ -276,6 +285,27 @@ class TestLandmarkPruning(unittest.TestCase):
         )
         self.assertIsNone(quote_failure(capture_text, crossing))
         self.assertIsNotNone(quote_failure(full, crossing))
+
+    def test_inline_aside_negation_is_kept_while_block_nav_is_pruned(self):
+        doc = (
+            "<html><body>"
+            "<p>The new drug is <aside>not</aside> effective for adults over sixty in clinical trials.</p>\n"
+            "  <nav>Menu Item Should Drop</nav>\n"
+            f"{_filler('article', 6)}"
+            "</body></html>"
+        )
+        extracted = extract_html(doc, min_chars=MIN_CHARS)
+        self.assertEqual(extracted.extract_mode, "landmarks-v1")
+        self.assertIn("The new drug is not effective for adults over sixty", extracted.body)
+        self.assertNotIn("Menu Item Should Drop", extracted.body)
+        capture_text = (
+            "Source-URL: https://example.com/trial\n"
+            "Fetched: 2026-12-29T00:00:00+00:00\n"
+            f"Extract: {extracted.extract_mode}\n\n{extracted.body}\n"
+        )
+        dropped_neg = "The new drug is effective for adults over sixty"
+        self.assertIsNotNone(quote_failure(capture_text, dropped_neg))
+        self.assertIsNotNone(quote_failure(page_text(doc), dropped_neg))
 
     def test_legacy_capture_without_extract_header_verifies_identically(self):
         quote = "Legacy frozen capture text remains fully verifiable without an Extract header."

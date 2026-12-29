@@ -4,6 +4,11 @@ All notable changes to `design-os-knowledge-builder` are documented in this file
 
 ## [Unreleased]
 
+### Added
+- **`search` and `search --uncited`**: in-memory SQLite FTS5 BM25 search with Vietnamese `đ`/`Đ` folding, physical `path:line` leads, read-only uncited span filtering (blank-line-free captures split at 40 lines / 2000 chars), safe token compilation matching `unicode61` underscore splitting, and ANSI/control-character snippet sanitization.
+- **Freeze fidelity in `ingest --freeze`**: single-pass HTML extraction saving sanitized `Canonical-URL`, `Published`, `Modified`, `Meta-Author`, and `Meta-Publisher` headers, landmark pruning with undo guard (`Extract: landmarks-v1|full`) and inline-landmark negation preservation, and legacy full-text `page_text()` for `--recheck` parity.
+- **Near-duplicate capture independence**: 5-word shingle containment (`>= 0.8` when both captures have `>= 40` shingles, folding `Mn` and `Cf` characters such as soft hyphens) with order-independent, fail-closed minimum-cover clustering and canonical URI keys; `pack status` reports `near-duplicate captures`. **Behavior change:** near-copies can lower independent publisher counts, so a gate decision can move from `STOP_SUFFICIENT` to `DEEPEN`.
+
 ### Fixed
 - **The stopping gate no longer certifies a pack whose evidence is gone.** A frozen source that the ledger cites and that was changed or deleted is now a hard condition: `gate`, `pack check` and the skill script all fail and name the file. Before, the gate skipped such a row and kept `STOP_SUFFICIENT`. A source that nothing cites can still be removed.
 - **A check that read nothing now fails.** `pack check` fails when the gate cannot reach a decision, `verify` fails on a folder with no documents, and a run id that names no run is an error. Before, `--run ../../x` created a folder outside the pack.

@@ -208,6 +208,90 @@ class TestNearDuplicateIndependence(PackCase):
         self.assertEqual(code, 0, text_out + err)
         self.assertIn(f"near-duplicate captures: {rel1} ~ {rel2} ({item['containment']:.2f})", text_out)
 
+    def test_filename_renaming_invariance_across_all_permutations(self):
+        part_a = _words("fnseg", 55)
+        part_b = _words("fnother", 55)
+        body_a = part_a
+        body_b = f"{part_a} {part_b}"
+        body_c = part_a
+        # A(X)~B(Y) + C(X): greedy filename order could previously pick Y for A~B and X for C -> 2!
+        from knowledge_builder.ontology.claim_publishers import _independent
+
+        src_dir = self.root / "_evidence" / "d1" / "sources"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        for name_a, name_b, name_c in itertools.permutations(("a.txt", "0.txt", "c.txt")):
+            for fname, body in ((name_a, body_a), (name_b, body_b), (name_c, body_c)):
+                (src_dir / fname).write_text(
+                    f"Source-URL: https://example.com/{fname}\nFetched: 2026-12-29T00:00:00+00:00\n\n{body}\n",
+                    encoding="utf-8",
+                )
+            entries = [
+                (f"_evidence/d1/sources/{name_a}", "pub x"),
+                (f"_evidence/d1/sources/{name_b}", "pub y"),
+                (f"_evidence/d1/sources/{name_c}", "pub x"),
+            ]
+            self.assertEqual(_independent(self.root, entries, {}), 1, (name_a, name_b, name_c))
+            for fname in (name_a, name_b, name_c):
+                (src_dir / fname).unlink()
+
+    def test_fail_closed_aggregator_two_pairs_sharing_one_publisher(self):
+        body_ab = _words("aggone", 55)
+        body_cd = _words("aggtwo", 55)
+        quote_ab = " ".join(body_ab.split()[:8])
+        quote_cd = " ".join(body_cd.split()[:8])
+        self._add_atom_raw("a1", "ab1", body_ab, quote_ab, "https://x.example/1")
+        self._add_atom_raw("a2", "ab2", f"{body_ab} {_words('padab', 10)}", quote_ab, "https://z.example/1")
+        self._add_atom_raw("a3", "cd1", body_cd, quote_cd, "https://y.example/1")
+        self._add_atom_raw("a4", "cd2", f"{body_cd} {_words('padcd', 10)}", quote_cd, "https://z.example/2")
+        self._promote("a1", "claim-agg", "Pub X")
+        self._promote("a2", "claim-agg", "Pub Z", into="claim-agg")
+        self._promote("a3", "claim-agg", "Pub Y", into="claim-agg")
+        self._promote("a4", "claim-agg", "Pub Z", into="claim-agg")
+        self.assertEqual(publisher_count(self.root, "d1", {"a1", "a2", "a3", "a4"}), 1)
+
+    def test_soft_hyphen_evasion_keeps_containment_one_and_counts_as_one(self):
+        from knowledge_builder.ontology.near_dup import containment, shingles
+
+        words = BASE_ARTICLE.split()
+        evaded = " ".join(
+            (w[:2] + "\u00ad" + w[2:]) if idx % 4 == 0 and len(w) > 3 else w
+            for idx, w in enumerate(words)
+        )
+        self.assertEqual(containment(shingles(BASE_ARTICLE), shingles(evaded)), 1.0)
+        quote_a = " ".join(words[:8])
+        quote_b = " ".join(evaded.split()[:8])
+        self._add_atom_raw("a1", "sh1", BASE_ARTICLE, quote_a, "https://one.example/a")
+        self._add_atom_raw("a2", "sh2", evaded, quote_b, "https://two.example/b")
+        self._promote("a1", "claim-sh", "Publisher One")
+        self._promote("a2", "claim-sh", "Publisher Two", into="claim-sh")
+        self.assertEqual(publisher_count(self.root, "d1", {"a1", "a2"}), 1)
+
+    def test_canonical_path_variants_do_not_self_duplicate_in_pack_status(self):
+        from knowledge_builder.pack.status_report import build_status
+
+        quote = " ".join(BASE_ARTICLE.split()[:8])
+        rel = self._add_atom_raw("a1", "canon", BASE_ARTICLE, quote, "https://one.example/a")
+        self._promote("a1", "claim-c", "Publisher One")
+        claim_path = self.root / "claims" / "claim-c.md"
+        raw = claim_path.read_text(encoding="utf-8")
+        # Duplicate evidence block referencing the same file with non-canonical URI spellings
+        variants = [f"./{rel}", f" {rel}", rel.replace("_evidence/d1/", "_evidence/d1//")]
+        # Re-read source id from existing evidence entry to keep claim valid
+        for line in raw.splitlines():
+            if line.strip().startswith("source:"):
+                src_id = line.split(":", 1)[1].strip()
+                break
+        else:
+            self.fail(f"no source field in {raw}")
+        block = "".join(
+            f'  - run: d1\n    atom: a1\n    evidence_uri: "{uri}"\n    source: {src_id}\n'
+            for uri in variants
+        )
+        head, tail = raw.split("\n---\n", 1)
+        claim_path.write_text(head + "\n" + block + "---\n" + tail, encoding="utf-8")
+        report = build_status(self.root)
+        self.assertEqual(report["near_duplicate_captures"], [])
+
 
 class TestNegativeMutationFixtures(unittest.TestCase):
     """G10: flipping a number or inserting negation must still fail quote_failure."""

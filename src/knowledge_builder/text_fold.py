@@ -11,6 +11,6 @@ def fold(text: str) -> str:
 
 
 def fold_strict(text: str) -> str:
-    """Fold d-stroke, strip combining marks (NFKD Mn), and casefold."""
+    """Fold d-stroke, strip combining marks (Mn) and format chars (Cf), and casefold."""
     decomposed = unicodedata.normalize("NFKD", fold(text))
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").casefold()
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) not in ("Mn", "Cf")).casefold()

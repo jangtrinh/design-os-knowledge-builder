@@ -3,6 +3,7 @@
 import re
 import sqlite3
 import sys
+import unicodedata
 from pathlib import Path
 
 from knowledge_builder.containment import ContainmentError
@@ -11,11 +12,18 @@ from knowledge_builder.research.saturation import cited_quotes
 from knowledge_builder.retrieval.chunks import Chunk, capture_body_start, chunk_lines, iter_files
 from knowledge_builder.text_fold import fold, fold_strict
 
-_TOKEN_RE = re.compile(r"\w+")
+_TOKEN_RE = re.compile(r"[^\W_]+")
+_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 _PATH_SEP_RE = re.compile(r"[/._-]+")
 _MAX_TOKENS = 32
 _SNIPPET_CHARS = 160
 _HEADER_LINE = "leads only: a hit is not evidence; freeze, quote and promote before citing"
+
+
+def _sanitize_snippet(line: str) -> str:
+    stripped = _ANSI_RE.sub("", line)
+    cleaned = "".join(" " if unicodedata.category(ch)[0] == "C" else ch for ch in stripped)
+    return " ".join(cleaned.split())[:_SNIPPET_CHARS]
 
 
 def _fts5_tokenizer() -> str | None:
@@ -160,7 +168,7 @@ def search_root(
     for kind, rel_path, start, chunk_idx, _score in hits:
         chunk_body = stored_lines[chunk_idx]
         offset = _best_line_offset(Chunk(start, start + len(chunk_body) - 1, chunk_body), query_strict)
-        snippet = " ".join(chunk_body[offset].split())[:_SNIPPET_CHARS]
+        snippet = _sanitize_snippet(chunk_body[offset])
         lines.append(f"{rel_path}:{start + offset}  {kind}  {snippet}")
     lines.append(f"{len(hits)} hits (scanned {len(records)} files, {chunk_count} chunks; skipped {skipped})")
     return (0 if hits else 1), lines, ""
