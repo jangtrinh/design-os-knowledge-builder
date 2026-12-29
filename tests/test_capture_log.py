@@ -189,7 +189,7 @@ class CaptureLogTests(unittest.TestCase):
             is_attested,
         )
 
-        self.assertEqual(VALID_ORIGINS, frozenset({"fetched", "from-file", "executed"}))
+        self.assertEqual(VALID_ORIGINS, frozenset({"fetched", "from-file", "prepared", "executed"}))
         rel = "_evidence/r1/sources/hand.txt"
         target = self.root / rel
         target.write_text("Captured body text for attestation testing.\n", encoding="utf-8")

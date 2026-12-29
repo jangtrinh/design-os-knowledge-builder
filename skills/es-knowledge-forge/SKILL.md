@@ -35,7 +35,7 @@ The real pipeline, step by step, with closing conditions, is in
 
 ```sh
 K pack init --root P --topic "<topic>" --run R --researcher <runtime>     # then proposal -> owner approval
-K ingest --freeze <url> --root P --run R --stem <stem>                    # fetches; --from-file does not
+K ingest --freeze <url> --root P --run R --stem <stem>                    # fetches; --from-file/PDF/Office uses pdftotext or mineru-kit
 K run exec --root P --id R --stem <stem> -- <argv...>                     # local capture; one budget call
 K search --root P "<words>" [--uncited]                                  # leads with path:line; never evidence
 echo '<atom json>' | K run record --root P --id R                         # round + novel on every atom

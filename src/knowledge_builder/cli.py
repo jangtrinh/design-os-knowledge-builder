@@ -61,7 +61,15 @@ def cmd_freeze(args):
 
 
 def cmd_ingest(args):
-    if getattr(args, "from_file", None) and not args.freeze:
+    prepare = getattr(args, "prepare", None)
+    from_file = getattr(args, "from_file", None)
+    if prepare and not args.freeze:
+        print("[-] --prepare requires --freeze and --from-file", file=sys.stderr)
+        sys.exit(1)
+    if prepare and not from_file:
+        print("[-] --prepare requires --from-file", file=sys.stderr)
+        sys.exit(1)
+    if from_file and not args.freeze:
         print("[-] --from-file requires --freeze", file=sys.stderr)
         sys.exit(1)
     if args.freeze:
@@ -203,6 +211,18 @@ def main():
         "--from-file",
         default=None,
         help="With --freeze: read HTML or text from a browser-saved file while keeping target URL as Source-URL",
+    )
+    p_ingest.add_argument(
+        "--prepare",
+        choices=("auto", "pdftotext", "mineru"),
+        default=None,
+        help="With --freeze --from-file: external preparer for PDF/Office/images (auto by default)",
+    )
+    p_ingest.add_argument(
+        "--mineru-tier",
+        choices=("flash", "basic", "standard", "advanced"),
+        default="standard",
+        help="With --freeze --from-file and MinerU: local quality tier for PDF/images",
     )
     p_ingest.set_defaults(func=cmd_ingest)
 

@@ -69,7 +69,8 @@ def call_with_budget(root, run_id, produce, *, origin, url, command):
         ledger.save_state(state)
         try:
             rel, digest, exit_code = produce()
-            append_record(root, run_id, make_record(rel, digest, origin, url, command, exit_code))
+            logged_command = command() if callable(command) else command
+            append_record(root, run_id, make_record(rel, digest, origin, url, logged_command, exit_code))
         except BaseException:
             _refund(ledger)
             raise

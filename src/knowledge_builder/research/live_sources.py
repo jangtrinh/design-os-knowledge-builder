@@ -17,7 +17,7 @@ from knowledge_builder.research.capture_log import canonical_path
 
 OFFLINE_NOTE = "note: sources were checked by the review, not now; rerun with --recheck to fetch them"
 EXECUTION_NOTE = "recheck: execution captures are not re-run"
-_BLOCKED_HINT = re.compile(r"(?:\bHTTP Error (?:401|403|429)\b|\b(?:401|403|429)\b.*site blocks automated fetch|it is a PDF\b|pdftotext)", re.IGNORECASE)
+_BLOCKED_HINT = re.compile(r"(?:\bHTTP Error (?:401|403|429)\b|\b(?:401|403|429)\b.*site blocks automated fetch|it is a PDF\b|pdftotext|it is not text\b)", re.IGNORECASE)
 
 
 def live_source_findings(root, run_id, rows, atoms):
@@ -41,7 +41,7 @@ def live_source_findings(root, run_id, rows, atoms):
             executed.add(path)
             latest.pop(path, None)
             continue
-        if path in executed or origin not in ("fetched", "from-file"):
+        if path in executed or origin not in ("fetched", "from-file", "prepared"):
             continue
         latest[path] = row
     listed = []
@@ -122,7 +122,7 @@ def _check_url(url, citing, origin="fetched"):
     try:
         text = page_text(fetch_html(url))
     except FreezeError as exc:
-        if origin == "from-file" and _BLOCKED_HINT.search(str(exc)):
+        if origin in ("from-file", "prepared") and _BLOCKED_HINT.search(str(exc)):
             return "blocked", 0, missing_ids
         return "unreachable", 0, missing_ids
     except OSError:

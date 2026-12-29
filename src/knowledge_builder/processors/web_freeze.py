@@ -196,6 +196,29 @@ def _is_plain_text_file(from_file, raw):
     return _HTML_LEAD.match(raw[:512]) is None
 
 
+def write_capture_payload(run_fd, stem, payload):
+    """Write payload atomically (no overwrite, no symlink) to sources/<stem>.txt under run_fd."""
+    sources_fd = _open_sources(run_fd)
+    name = f"{stem}.txt"
+    try:
+        try:
+            fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644, dir_fd=sources_fd)
+        except FileExistsError:
+            raise FreezeError(f"refusing to overwrite frozen source {name}") from None
+        except OSError as exc:
+            raise FreezeError(f"refusing output {name}: {exc}") from exc
+        try:
+            view = memoryview(payload)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(sources_fd)
+    return name
+
+
 def freeze_web_source(url, root, run_id, stem, from_file=None):
     """Write _evidence/<run>/sources/<stem>.txt and return (relative path, sha256, chars).
 
@@ -206,7 +229,6 @@ def freeze_web_source(url, root, run_id, stem, from_file=None):
         raise FreezeError("--stem must be kebab-case: lowercase letters, digits, hyphens")
     _validate_url(url)
     run_fd, extra = _open_run_sources(root, run_id)
-    sources_fd = None
     try:
         raw_html = read_local_html(from_file) if from_file is not None else fetch_html(url)
         fetched = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -234,23 +256,9 @@ def freeze_web_source(url, root, run_id, stem, from_file=None):
                 if isinstance(value, str) and value and "\r" not in value and "\n" not in value:
                     header_lines.append(f"{key}: {value}")
             payload = ("\n".join(header_lines) + f"\n\n{body}\n").encode("utf-8")
-        sources_fd = _open_sources(run_fd)
-        name = f"{stem}.txt"
-        try:
-            fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644, dir_fd=sources_fd)
-        except FileExistsError:
-            raise FreezeError(f"refusing to overwrite frozen source {name}") from None
-        except OSError as exc:
-            raise FreezeError(f"refusing output {name}: {exc}") from exc
-        try:
-            view = memoryview(payload)
-            while view:
-                view = view[os.write(fd, view):]
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        name = write_capture_payload(run_fd, stem, payload)
     finally:
-        for descriptor in [run_fd, sources_fd, *extra]:
+        for descriptor in [run_fd, *extra]:
             if descriptor is not None:
                 os.close(descriptor)
     lost = body.count("\ufffd")
