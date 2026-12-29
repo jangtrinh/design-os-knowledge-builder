@@ -138,7 +138,7 @@ def _from_file_paths(atoms, rows):
     found = set()
     for atom in atoms:
         rel = _repo_relative(atom.source_uri)
-        if rel is not None and capture_origin(rows, rel, atom.source_digest) == "from-file":
+        if rel is not None and capture_origin(rows, rel, atom.source_digest) in ("from-file", "prepared"):
             found.add(rel)
     return frozenset(found)
 
@@ -285,7 +285,7 @@ def _counts_independent(atom, rows, found_paths):
     origin = capture_origin(rows, rel, atom.source_digest)
     if origin == "executed":
         return False
-    if origin == "from-file":
+    if origin in ("from-file", "prepared"):
         return rel in found_paths
     return origin == "fetched"
 

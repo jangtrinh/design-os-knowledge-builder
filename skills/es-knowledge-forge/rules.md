@@ -23,6 +23,8 @@ the file counts only when the log matches its path and sha256.
 A frozen web page keeps its main text: nav, aside, site header/footer, menus and dialogs are dropped (`Extract: landmarks-v1`)
 unless too little survives (`Extract: full`). Header metadata (`Canonical-URL:`, `Published:`, `Modified:`, `Meta-Author:`,
 `Meta-Publisher:`) is a hint, never a quote. `--recheck` always searches the whole live page.
+Binary `--from-file` (PDF/Office/images, or `--prepare auto|pdftotext|mineru` with `--mineru-tier`) runs local `pdftotext`
+or `mineru-kit` only, writes `Extract:`, `Preparer:`, `Source-File-SHA256:`, logs `origin="prepared"`, and uses `--confirm-source`.
 Rejected when: a quote is shorter than that, sits only in the header, is absent from the body, or the capture is unattested;
 or a file the ledger cites is missing or changed after the freeze.
 Home: validate:verify.

@@ -15,7 +15,7 @@ import knowledge_builder
 from knowledge_builder.containment import ContainmentError, open_append_nofollow, read_text_nofollow, write_all
 
 
-VALID_ORIGINS = frozenset({"fetched", "from-file", "executed"})
+VALID_ORIGINS = frozenset({"fetched", "from-file", "prepared", "executed"})
 
 
 class CaptureLogError(Exception):
