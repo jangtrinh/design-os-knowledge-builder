@@ -32,7 +32,7 @@ def coverage(ontology, graph):
     documents = of_interface(ontology, graph, DOCUMENT_INTERFACE)
     cited = {claim.id for claim in claims if any(kind == "cites" for kind, _s in graph.links_in(claim.id))}
     return {
-        "uncited_claims": len([c for c in claims if c.id not in cited]),
+        "uncited_claims": len([c for c in claims if c.id not in cited and c.status != "deprecated"]),
         "documents_without_claims": len([d for d in documents if not any(k == "cites" for k, _t in d.links_out())]),
     }
 
