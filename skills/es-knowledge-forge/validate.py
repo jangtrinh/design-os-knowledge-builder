@@ -55,7 +55,7 @@ def graph_failures(root, status):
     objects = pack_objects(root)
     cited = {target for _p, _s, links in objects.values() for kind, target in links if kind == "cites"}
     out = []
-    uncited = sorted(i for i, (_p, s, _l) in objects.items() if s.get("object_type") == "claim" and i not in cited)
+    uncited = sorted(i for i, (_p, s, _l) in objects.items() if s.get("object_type") == "claim" and s.get("status") != "deprecated" and i not in cited)
     if status["uncited_claims"]:
         names = uncited or ["(count only)"]
         out += [f"uncited-claims: claim {n} is cited by no document: add a cites link and an ease:claim anchor, or deprecate it" for n in names]

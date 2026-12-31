@@ -21,7 +21,9 @@ def claim_failures(ontology, graph, root, claims=False):
     for obj in graph.all:
         if obj.data and obj.object_type and ontology.implements(obj.object_type, CLAIM_INTERFACE):
             failures.extend(_structure(ontology, graph, obj))
-            if claims:
+            # A deprecated claim is history: its quote is not re-checked against the capture,
+            # so a claim that was replaced because its quote failed stops failing the pack.
+            if claims and obj.status != "deprecated":
                 failures.extend(_against_files(graph, obj, root, ledgers))
     return failures
 
